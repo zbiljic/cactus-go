@@ -15,13 +15,15 @@ import (
 const (
 	environmentsDir = "testdata/environments"
 	// environmentThreads pins the engine's thread count, which changes the
-	// model's output; the baseline holds only at this count.
+	// model's output; the baselines hold only at this count.
 	environmentThreads = 4
 )
 
 // TestNativeEnvironmentSuites runs each environment suite on the real engine
-// and fails when the cases that fail differ from the baseline, in either
-// direction, so the baseline always describes the pinned engine.
+// and fails when the cases that fail differ from the current platform's
+// baseline, in either direction, so the baseline always describes the pinned
+// engine. The engine's output differs between platforms, so a platform without
+// a baseline skips the test.
 func TestNativeEnvironmentSuites(t *testing.T) {
 	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
 		t.Skip("set CACTUS_TEST_NATIVE=1 to run the environment suites on the engine")
@@ -30,35 +32,22 @@ func TestNativeEnvironmentSuites(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cactus.SetThreads(0) })
-	data, err := os.ReadFile(filepath.Join(environmentsDir, "baseline.json"))
+	platform, err := cactus.CurrentPlatform()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// baselines maps each suite to the 1-based indexes of its failing cases.
-	var baselines map[string][]int
-	if err := json.Unmarshal(data, &baselines); err != nil {
-		t.Fatal(err)
+	baselines, ok := readEnvironmentBaselines(t)[platform]
+	if !ok {
+		t.Skipf("no environment baseline for %s", platform)
 	}
-	suites, err := filepath.Glob(filepath.Join(environmentsDir, "*", "cases.jsonl"))
-	if err != nil || len(suites) != len(baselines) {
-		t.Fatalf("suites = %v, baselines = %d, error = %v", suites, len(baselines), err)
-	}
-	for _, casesPath := range suites {
-		directory := filepath.Dir(casesPath)
+	for _, directory := range environmentSuites(t) {
 		name := filepath.Base(directory)
 		t.Run(name, func(t *testing.T) {
-			baseline, ok := baselines[name]
-			if !ok {
-				t.Fatalf("no baseline for %s", name)
-			}
-			report := runEnvironmentSuite(t, directory)
-			expected := make(map[int]bool, len(baseline))
-			for _, index := range baseline {
-				if index < 1 || index > len(report.Cases) || expected[index] {
-					t.Fatalf("baseline index %d is out of range or repeated", index)
-				}
+			expected := make(map[int]bool)
+			for _, index := range baselines[name] {
 				expected[index] = true
 			}
+			report := runEnvironmentSuite(t, directory)
 			var failing []int
 			for _, result := range report.Cases {
 				if result.ExactMatch {
@@ -116,4 +105,33 @@ func runEnvironmentSuite(t *testing.T, directory string) evaluationReport {
 		t.Fatal(err)
 	}
 	return report
+}
+
+// readEnvironmentBaselines reads baseline.json, which maps each platform, then
+// each suite, to the 1-based indexes of its failing cases.
+func readEnvironmentBaselines(t *testing.T) map[cactus.Platform]map[string][]int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(environmentsDir, "baseline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var platforms map[cactus.Platform]map[string][]int
+	if err := json.Unmarshal(data, &platforms); err != nil {
+		t.Fatal(err)
+	}
+	return platforms
+}
+
+// environmentSuites returns the directory of each suite.
+func environmentSuites(t *testing.T) []string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(environmentsDir, "*", "cases.jsonl"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("suites = %v, error = %v", paths, err)
+	}
+	directories := make([]string, len(paths))
+	for index, path := range paths {
+		directories[index] = filepath.Dir(path)
+	}
+	return directories
 }
