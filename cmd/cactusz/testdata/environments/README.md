@@ -18,10 +18,9 @@ score half of that bar.
 `baseline.json` lists the failing cases of each suite, by line number, on the
 pinned engine with 4 threads, as in the command above, for each platform it
 was recorded on: `darwin-arm64`, and `linux-arm64` (glibc) in Docker on Apple
-Silicon, also confirmed on a Cortex-X925 host. The thread count and the
-platform both change the model's output. The Linux engine picks a code path
-by the CPU's dot-product support, which both hosts have, so a CPU without it
-may still differ. With `CACTUS_TEST_NATIVE=1`, `TestNativeEnvironmentSuites`
+Silicon. The thread count and the platform both change the model's output. The
+Linux engine picks a code path by the CPU's dot-product support, which Apple
+Silicon has, so a CPU without it may still differ. With `CACTUS_TEST_NATIVE=1`, `TestNativeEnvironmentSuites`
 fails when any case moves in either direction, and skips on a platform without
 a baseline. After an engine upgrade, check the changed cases and update the
 baselines.
