@@ -30,10 +30,12 @@ type nativeAPI struct {
 	embed         func(*byte, []float32, int32) int32
 	embedAudio    func(*float32, int32, []float32, int32) int32
 	describe      func([]byte, int32, int32, *byte, *byte, *byte, []byte, int32) int32
-	models        func() int32
-	lastError     func() string
-	reset         func()
-	load          func([]byte, uint64) int32
+	// render writes the prompt the model sees for a system prompt, tools and calls.
+	render    func(*byte, *byte, *byte, []byte, int32) int32
+	models    func() int32
+	lastError func() string
+	reset     func()
+	load      func([]byte, uint64) int32
 }
 
 // failure reads the process-global diagnostic before another native call can replace it.

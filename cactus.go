@@ -34,11 +34,13 @@ type FunctionCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-// Validation contains the engine's warnings and, from Complete, the date
-// arguments whose year is not written in the conversation.
+// Validation contains the engine's warnings, the rules it applied and, from
+// Complete, the date arguments whose year is not written in the conversation.
 type Validation struct {
 	Ungrounded []string `json:"ungrounded"`
 	Negation   bool     `json:"negation"`
+	// Rules names the engine rules that changed the answer.
+	Rules []string `json:"rules,omitempty"`
 }
 
 // Response is the structured response envelope returned by Needle.

@@ -141,3 +141,14 @@ func TestSourceNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestValidationRules(t *testing.T) {
+	var response Response
+	data := `{"type":"call","validation":{"ungrounded":[],"negation":false,"rules":["drop_negated_call"]}}`
+	if err := json.Unmarshal([]byte(data), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Validation == nil || !reflect.DeepEqual(response.Validation.Rules, []string{"drop_negated_call"}) {
+		t.Fatalf("validation = %+v", response.Validation)
+	}
+}

@@ -21,7 +21,7 @@ const (
 	// EngineVersion is the Cactus engine version, which runs Needle 3 (the
 	// default generation), Whistle and Mirage. Needle 2 keeps its own engine; see
 	// EngineVersionFor.
-	EngineVersion = "4.1.4"
+	EngineVersion = "4.2.2"
 
 	maxArtifactSize = 64 << 20
 )
@@ -107,12 +107,12 @@ var artifactsV2 = map[Platform]engineArtifact{
 }
 
 // cactusWheel pins a runtime wheel from the Cactus engine release. Sizes and
-// checksums come from releases/4.1.4/manifest.json (sha256
-// ab948753f08e54d2b24dd04830dcb984885524ab3bd1e9da3bf207276ab62eb6).
+// checksums come from releases/4.2.2/manifest.json (sha256
+// bf121e6c66e933b0a310d39e36606509aff1e1aa4ff63aa7544683ee32b5e1a7).
 func cactusWheel(tag, library string, size int64, checksum string) engineArtifact {
 	return engineArtifact{
 		repo:     "Cactus-Compute/cactus",
-		revision: "f4ab2741203a282c6e7b89983de2b5e5b2e805a8",
+		revision: "7a7cdaecce37d83bea9060a1b8be81daba02c00c",
 		path: "releases/" + EngineVersion + "/python/cactus_runtime-" + EngineVersion +
 			"-py3-none-" + tag + ".whl",
 		size:        size,
@@ -123,22 +123,22 @@ func cactusWheel(tag, library string, size int64, checksum string) engineArtifac
 }
 
 var artifacts = map[Platform]engineArtifact{
-	PlatformDarwinARM64: cactusWheel("macosx_11_0_arm64", "libcactus.dylib", 745539,
-		"45eaae74b37291425bc8bedfc3fa0ff6984cf8ea1997d2ea1711387974d25e43"),
-	PlatformDarwinAMD64: cactusWheel("macosx_11_0_x86_64", "libcactus.dylib", 808075,
-		"bb04050273486582ef8484bd5c95cba3a43cb2db4510970b1f97cc6432f464cd"),
-	PlatformLinuxARM64: cactusWheel("manylinux2014_aarch64", "libcactus.so", 847738,
-		"45b703ee71fd979d3155f945a733c1dd1f18637035314e9c96fdfd60ae96b787"),
-	PlatformLinuxAMD64: cactusWheel("manylinux2014_x86_64", "libcactus.so", 881626,
-		"314cd027e95cae1cb8537c478ca6cddaec3fd02165f80d960f1934399871fc33"),
-	PlatformLinuxARM64Musl: cactusWheel("musllinux_1_2_aarch64", "libcactus.so", 847733,
-		"f54163ee24baf7a5fef6e864bd440d3e6e87363932ed30ac56f676507e57d5bf"),
-	PlatformLinuxAMD64Musl: cactusWheel("musllinux_1_2_x86_64", "libcactus.so", 882518,
-		"78fd9d4ec5d1c091fd354afc6a0c4714b5fa1a3a2dda95019adc421374495e40"),
-	PlatformWindowsAMD64: cactusWheel("win_amd64", "libcactus.dll", 891053,
-		"76f21737d93a5246afe2bfee65a5a338df35217cb6258c7aa9cc747e6ea2bb73"),
-	PlatformWindowsARM64: cactusWheel("win_arm64", "libcactus.dll", 809059,
-		"f8dae7aacb3912623814db25c2d336b5b2a1b00fb1eb96d630ef53899b156e07"),
+	PlatformDarwinARM64: cactusWheel("macosx_11_0_arm64", "libcactus.dylib", 824396,
+		"093fc9d88ca1794d10a6e8e50435d013e2e18c25be571bdbda3da822a886c5a2"),
+	PlatformDarwinAMD64: cactusWheel("macosx_11_0_x86_64", "libcactus.dylib", 873420,
+		"add603876b4ece34ec82ddc03c08d6f3514f927345f7b29347548e2215b7e2ad"),
+	PlatformLinuxARM64: cactusWheel("manylinux2014_aarch64", "libcactus.so", 937998,
+		"835f97473f618e9c78d0453c71bada103aa67cdae5f7b12b425414cf8e8bed7d"),
+	PlatformLinuxAMD64: cactusWheel("manylinux2014_x86_64", "libcactus.so", 977019,
+		"b4dd0d35c755825046cb35590f340d55acdae2b1521dccc571349049446a5944"),
+	PlatformLinuxARM64Musl: cactusWheel("musllinux_1_2_aarch64", "libcactus.so", 937660,
+		"f36703126b7220f546512294cc70b0ca54957570fb0a75cc3a7eec93f3cc8187"),
+	PlatformLinuxAMD64Musl: cactusWheel("musllinux_1_2_x86_64", "libcactus.so", 978198,
+		"6c4081d150936f34001eac66697b73fa6d281dcb132a077031995424e4527c71"),
+	PlatformWindowsAMD64: cactusWheel("win_amd64", "libcactus.dll", 980129,
+		"cedadc582783275ca081971b3d83881bb4636d6e22e6c6311d4f37172f5ff4e2"),
+	PlatformWindowsARM64: cactusWheel("win_arm64", "libcactus.dll", 890974,
+		"5d5dbb545690ca4860c9c682ceb5c13b91172f0d004a9455db483d79a22f8e92"),
 }
 
 var baseWeights = engineArtifact{

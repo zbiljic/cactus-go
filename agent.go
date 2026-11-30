@@ -216,7 +216,6 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 		a.runtime.api.reset()
 		clear(a.years)
 	}
-	a.addYears(text)
 	clear(a.buffer)
 	code := a.runtime.api.complete(
 		bytePointer(input),
@@ -225,6 +224,11 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 		int32(len(a.buffer)),
 	)
 	response, err := a.decodeResponse(code)
+	if err == nil {
+		// A refused input, such as a prompt while calls are pending, is not
+		// part of the conversation.
+		a.addYears(text)
+	}
 	if err == nil && ground {
 		groundDates(&response, a.dateSchemas, a.years, a.systemText(), text)
 	}

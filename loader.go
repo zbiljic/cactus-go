@@ -16,7 +16,7 @@ var needle2Symbols = []string{"init", "complete", "reset", "load"}
 var cactusSymbols = []string{
 	"load", "models", "last_error", "init", "complete", "set_audio", "set_threads", "reset",
 	"embed", "transcribe", "stream_transcribe_process", "stream_transcribe_stop",
-	"describe",
+	"describe", "render",
 }
 
 // registerNative binds the ABI for a generation: needle_* for the Needle 2
@@ -68,6 +68,7 @@ func registerNative(
 	purego.RegisterFunc(&api.streamProcess, address["stream_transcribe_process"])
 	purego.RegisterFunc(&api.streamStop, address["stream_transcribe_stop"])
 	purego.RegisterFunc(&api.describe, address["describe"])
+	purego.RegisterFunc(&api.render, address["render"])
 	purego.RegisterFunc(&api.models, address["models"])
 	var embed func(*byte, *float32, int32, []float32, int32) int32
 	purego.RegisterFunc(&embed, address["embed"])

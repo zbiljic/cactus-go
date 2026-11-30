@@ -25,7 +25,7 @@ func TestRegisterNativeABI(t *testing.T) {
 			var gotPCM *float32
 			transcriptions, audioSettings, streams := 0, 0, 0
 			var threads []int32
-			embedCalls, describes, audioEmbeds := 0, 0, 0
+			embedCalls, describes, renders, audioEmbeds := 0, 0, 0, 0
 			embed := func(input *byte, output *float32, capacity int32) int32 {
 				embedCalls++
 				if readCString(input) != "hello" {
@@ -66,6 +66,14 @@ func TestRegisterNativeABI(t *testing.T) {
 					}
 					copy(unsafe.Slice(output, capacity), "vision\x00")
 					return 5
+				})
+				symbols[prefix+"render"] = purego.NewCallback(func(system, tools, calls *byte, output *byte, capacity int32) int32 {
+					renders++
+					if readCString(system) != "date: 2026-11-30" || readCString(tools) != `[{"name":"ping"}]` || readCString(calls) != "[]" || capacity != 32 {
+						t.Error("incorrect five-argument render ABI")
+					}
+					copy(unsafe.Slice(output, capacity), "prompt\x00")
+					return 6
 				})
 				symbols[prefix+"transcribe"] = purego.NewCallback(func(pcm *float32, samples int32, language, keywords *byte, timestamps int32, output *byte, capacity int32) int32 {
 					transcriptions++
@@ -163,6 +171,12 @@ func TestRegisterNativeABI(t *testing.T) {
 				if code := api.describe([]byte{9, 8, 7}, 1, 1, &options[0], &language[0], &keywords[0], output, 32); code != 5 || string(output[:6]) != "vision" || describes != 1 {
 					t.Fatalf("describe ABI: code=%d output=%q describes=%d", code, output, describes)
 				}
+				system, _ := cString("system", "date: 2026-11-30", false)
+				tools, _ := cString("tools", `[{"name":"ping"}]`, false)
+				calls, _ := cString("calls", "[]", false)
+				if code := api.render(&system[0], &tools[0], &calls[0], output, 32); code != 6 || string(output[:6]) != "prompt" || renders != 1 {
+					t.Fatalf("render ABI: code=%d output=%q renders=%d", code, output, renders)
+				}
 				if models := api.models(); models != 7 {
 					t.Fatalf("models = %d", models)
 				}
@@ -183,7 +197,7 @@ func TestRegisterNativeABI(t *testing.T) {
 				}
 			} else {
 				if api.embed != nil || api.embedAudio != nil || api.lastError != nil || api.transcribe != nil || api.setAudio != nil ||
-					api.completeAudio != nil || api.streamProcess != nil || api.streamStop != nil || api.describe != nil || api.models != nil || api.setThreads != nil {
+					api.completeAudio != nil || api.streamProcess != nil || api.streamStop != nil || api.describe != nil || api.render != nil || api.models != nil || api.setThreads != nil {
 					t.Fatal("Needle 2 engine bound Cactus engine functions")
 				}
 				// A pre-4.0 Needle 3 library shares the four names with a different completion.

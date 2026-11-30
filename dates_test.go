@@ -182,6 +182,21 @@ func TestDateYearsFollowTheConversation(t *testing.T) {
 		}
 	})
 
+	t.Run("refused input adds no years", func(t *testing.T) {
+		t.Parallel()
+		fake := &fakeNative{completeCode: -1, responses: [][]byte{nil, invoiceCall("2026-03-04")}}
+		agent, _ := newTestAgent(t, fake, Config{Tools: []Tool{{Schema: invoiceSchema}}})
+		ctx := context.Background()
+		if _, err := agent.Complete(ctx, "customer since March 2019, bill them", 0); err == nil {
+			t.Fatal("refused Complete succeeded")
+		}
+		fake.completeCode = 0
+		response, err := agent.Complete(ctx, "bill Acme on March 4th", 0)
+		if err != nil || ungrounded(response) != nil {
+			t.Fatalf("after refusal = %v, %v", ungrounded(response), err)
+		}
+	})
+
 	t.Run("stateless", func(t *testing.T) {
 		t.Parallel()
 		fake := &fakeNative{responses: [][]byte{invoiceCall("2031-09-05"), invoiceCall("2031-09-05")}}
