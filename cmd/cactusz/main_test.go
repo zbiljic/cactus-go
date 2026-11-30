@@ -254,6 +254,58 @@ func TestREPL(t *testing.T) {
 	}
 }
 
+// failOnce fails its first Complete and then behaves as its fakeAgent.
+type failOnce struct {
+	*fakeAgent
+	failed bool
+}
+
+func (a *failOnce) Complete(ctx context.Context, input string, tokens int) (cactus.Response, error) {
+	if !a.failed {
+		a.failed = true
+		return cactus.Response{}, &cactus.NativeError{Operation: "complete", Code: -1, Detail: "waiting for their results"}
+	}
+	return a.fakeAgent.Complete(ctx, input, tokens)
+}
+
+func TestREPLKeepsSessionAfterCompleteError(t *testing.T) {
+	t.Parallel()
+
+	fake := &failOnce{fakeAgent: &fakeAgent{}}
+	app, stdout, stderr := testApplication("first\nsecond\n")
+	app.deps.newAgent = func(context.Context, cactus.Config) (session, error) {
+		return fake, nil
+	}
+	if code := app.run(context.Background(), []string{"repl"}); code != 0 {
+		t.Fatalf("repl exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "waiting for their results") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+	if got, want := fake.inputs, []string{"second"}; !equalStrings(got, want) {
+		t.Fatalf("repl inputs = %#v, want %#v", got, want)
+	}
+	if lines := strings.Split(strings.TrimSpace(stdout.String()), "\n"); len(lines) != 1 || lines[0] == "" {
+		t.Fatalf("repl output = %q", stdout.String())
+	}
+}
+
+func TestREPLEndsOnOtherCompleteErrors(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeAgent{err: errors.New("cactus: invalid max new tokens -1")}
+	app, _, stderr := testApplication("first\nsecond\n")
+	app.deps.newAgent = func(context.Context, cactus.Config) (session, error) {
+		return fake, nil
+	}
+	if code := app.run(context.Background(), []string{"repl"}); code == 0 {
+		t.Fatalf("repl exit code = 0, stderr = %q", stderr.String())
+	}
+	if got, want := fake.inputs, []string{"first"}; !equalStrings(got, want) {
+		t.Fatalf("repl inputs = %#v, want %#v", got, want)
+	}
+}
+
 func TestDoctor(t *testing.T) {
 	t.Parallel()
 

@@ -301,6 +301,12 @@ func nativeOutput(api *nativeAPI, operation string, code int32, buffer []byte) (
 // turn executed and returns that response, after validation, without an
 // error. Its calls repeat completed work; do not execute them. A manual loop
 // with Complete needs its own guard.
+//
+// When Run returns calls it did not execute, after a rejected turn, a
+// repeated tool or the last step, a stateful agent on the Cactus engine waits
+// for their results: send them, one per call in call order, with Complete,
+// or call Reset before the next request. When Run fails after a call turn,
+// such as on a cancelled context, call Reset.
 func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens int) (Response, error) {
 	if maxSteps == 0 {
 		maxSteps = DefaultMaxSteps

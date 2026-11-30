@@ -161,6 +161,18 @@ before a turn that calls a tool an earlier turn executed and returns that
 response, after validation, without an error. Its calls repeat completed work,
 so do not execute them. A manual loop with `Complete` needs its own guard.
 
+## Pending calls
+
+After a turn with calls, the Cactus engine waits for their results: the next
+`Complete` must send a JSON array with one result per call, in call order.
+Any other input, audio included, returns an error and leaves the conversation
+as it was. When `Run` returns calls it did not execute, because it rejected the
+turn, the turn repeats a tool or `maxSteps` ran out, a stateful agent is in
+this state too: send the results or call `Reset` before the next request.
+When `Run` fails after a call turn, such as on a cancelled context, call
+`Reset`. `Stateless: true` agents reset before each request. The Needle 2 engine does
+not enforce this.
+
 ## Closing
 
 `Close` releases an agent's response buffer and native binding; later calls

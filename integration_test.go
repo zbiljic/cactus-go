@@ -65,6 +65,52 @@ func TestNativeEmbeddings(t *testing.T) {
 	}
 }
 
+// TestNativePendingCalls checks that the engine waits for the results of a
+// call turn: another prompt is refused until the results arrive or the agent
+// resets.
+func TestNativePendingCalls(t *testing.T) {
+	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
+		t.Skip("set CACTUS_TEST_NATIVE=1 to test pending calls on the engine")
+	}
+	ctx := context.Background()
+	type weatherArguments struct {
+		City string `json:"city"`
+		Day  string `json:"day,omitempty" jsonschema:"enum=today,enum=tomorrow,enum=weekend"`
+	}
+	a, err := New(ctx, Config{Tools: []Tool{{Schema: SchemaFor[weatherArguments]("get_weather", "Current or forecast weather for a city.")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	const prompt = "what's the weather in Paris tomorrow"
+	call := func() {
+		t.Helper()
+		response, err := a.Complete(ctx, prompt, DefaultMaxNewTokens)
+		if err != nil || response.Type != ResponseCall || len(response.FunctionCalls) != 1 {
+			t.Fatalf("tool call: response=%+v err=%v", response, err)
+		}
+	}
+	refused := func() {
+		t.Helper()
+		if _, err := a.Complete(ctx, "turn on the kitchen lights", DefaultMaxNewTokens); err == nil ||
+			!strings.Contains(err.Error(), "waiting for their results") {
+			t.Fatalf("prompt while calls are pending: err=%v", err)
+		}
+	}
+	// Each call starts a fresh conversation, so the test does not depend on
+	// the model calling again after it has seen a result.
+	call()
+	refused()
+	if err := a.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	call()
+	refused()
+	if _, err := a.Complete(ctx, `[{"city":"Paris","tomorrow":"rain, 14C"}]`, DefaultMaxNewTokens); err != nil {
+		t.Fatalf("results after a refused prompt: %v", err)
+	}
+}
+
 func TestNativeEngine(t *testing.T) {
 	libraryPath := os.Getenv("CACTUS_TEST_LIBRARY")
 	if libraryPath == "" {

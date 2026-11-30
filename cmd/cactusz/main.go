@@ -366,7 +366,14 @@ func (a *application) runREPL(ctx context.Context, args []string) error {
 		}
 		response, err := agent.Complete(ctx, input, options.maxTokens)
 		if err != nil {
-			return fmt.Errorf("complete: %w", err)
+			// The engine refuses a prompt while calls wait for results; keep
+			// the session so the user can send them or reset.
+			var native *cactus.NativeError
+			if ctx.Err() != nil || !errors.As(err, &native) {
+				return fmt.Errorf("complete: %w", err)
+			}
+			fmt.Fprintf(a.stderr, "complete: %v\n", err)
+			continue
 		}
 		if err := writeJSON(a.stdout, response, *pretty); err != nil {
 			return err

@@ -36,17 +36,20 @@ func main() {
 		log.Fatalf("expected a tool call, got %s", response.Type)
 	}
 
-	call := response.FunctionCalls[0]
-	var arguments contactArguments
-	if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
-		log.Fatal(err)
+	// The engine waits for one result per call, in call order.
+	results := make([]any, 0, len(response.FunctionCalls))
+	for _, call := range response.FunctionCalls {
+		var arguments contactArguments
+		if err := json.Unmarshal(call.Arguments, &arguments); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("call: %s(%q)\n", call.Name, arguments.Name)
+		results = append(results, map[string]any{
+			"contact_id": "contact-123",
+			"name":       arguments.Name,
+		})
 	}
-	fmt.Printf("call: %s(%q)\n", call.Name, arguments.Name)
-
-	toolResults, err := json.Marshal([]any{map[string]any{
-		"contact_id": "contact-123",
-		"name":       arguments.Name,
-	}})
+	toolResults, err := json.Marshal(results)
 	if err != nil {
 		log.Fatal(err)
 	}

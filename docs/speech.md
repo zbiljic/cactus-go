@@ -76,7 +76,8 @@ dates against the years heard, as `Complete` does with written years: validate
 it with `ValidateResponse`, passing `AudioText` as a source, before acting on
 calls, and never execute suppressed calls automatically. Stateless agents reset
 once before the audio request; stateful agents retain context for manual
-tool-result continuations.
+tool-result continuations. While calls of an earlier turn wait for their
+results, an audio request is refused like any other input.
 
 ## Speech features
 
