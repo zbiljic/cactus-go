@@ -300,6 +300,9 @@ func (w *Whistle) Complete(ctx context.Context, textAgent *Agent, pcm []float32,
 	if err := w.bindLocked(); err != nil {
 		return Response{}, err
 	}
+	if a.stateless {
+		a.history = nil
+	}
 	if err := w.runtime.bindLocked(a); err != nil {
 		return Response{}, err
 	}
@@ -311,7 +314,13 @@ func (w *Whistle) Complete(ctx context.Context, textAgent *Agent, pcm []float32,
 	defer api.setAudio(nil, nil, 0)
 	clear(a.buffer)
 	code := api.completeAudio(nil, pcmPointer(pcm), int32(len(pcm)), int32(maxNewTokens), a.buffer, int32(len(a.buffer)))
-	return a.decodeResponse(code)
+	response, err := a.decodeResponse(code)
+	if err == nil && response.AudioText != nil && *response.AudioText != "" {
+		// The audio turn replays as its transcript.
+		input := append([]byte(*response.AudioText), 0)
+		a.history = append(a.history, turn{input: input, maxNewTokens: int32(maxNewTokens)})
+	}
+	return response, err
 }
 
 // reserve grows the output buffer for long clips, as upstream does, so a

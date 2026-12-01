@@ -1036,9 +1036,12 @@ func TestGenerationSelectionAndUncalibratedCustomWeights(t *testing.T) {
 			return init(system, tools, index)
 		}
 		for _, a := range []*Agent{base, tuned, base} {
-			fake.responses = append(fake.responses,
-				[]byte(`{"type":"call","confidence":0.9,"function_calls":[]}`),
-			)
+			// One response per replayed turn, then one for this request.
+			for range len(a.history) + 1 {
+				fake.responses = append(fake.responses,
+					[]byte(`{"type":"call","confidence":0.9,"function_calls":[]}`),
+				)
+			}
 			r, err := a.Complete(context.Background(), "hello", 0)
 			if generation == 2 && a == base && fake.loads > 0 {
 				if err == nil || !strings.Contains(err.Error(), "cannot be unloaded") {
@@ -1238,5 +1241,221 @@ func TestPrepareAgentSendsParametersAsWritten(t *testing.T) {
 	want := `[{"name":"lights","parameters":{"type":"object","properties":{"zone":{"type":"string"},"action":{"type":"string"}}}}]`
 	if fake.tools[0] != want {
 		t.Fatalf("tools JSON = %s, want %s", fake.tools[0], want)
+	}
+}
+
+// conversationRuntime returns agents with the given system facts on one fake
+// runtime. A request with no queued response answers {"type":"respond"}, and
+// fail, when set, makes the engine fail an input with a diagnostic.
+func conversationRuntime(t *testing.T, fake *fakeNative, configs ...Config) (*processRuntime, []*Agent, *func(string) bool) {
+	t.Helper()
+	runtime := &processRuntime{api: fake.api(), libraryPath: "test"}
+	var fail func(string) bool
+	complete := runtime.api.complete
+	runtime.api.complete = func(input *byte, tokens int32, output []byte, capacity int32) int32 {
+		if fail != nil && fail(readCString(input)) {
+			fake.inputs = append(fake.inputs, readCString(input))
+			fake.tokens = append(fake.tokens, tokens)
+			copy(output, "replay detail\x00")
+			return -3
+		}
+		queued := len(fake.responses) > 0
+		code := complete(input, tokens, output, capacity)
+		if !queued {
+			copy(output, `{"type":"respond"}`+"\x00")
+		}
+		return code
+	}
+	agents := make([]*Agent, len(configs))
+	for i, config := range configs {
+		a, err := prepareAgent(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.runtime = runtime
+		agents[i] = a
+	}
+	return runtime, agents, &fail
+}
+
+func TestAgentsKeepTheirConversations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	send := func(t *testing.T, a *Agent, text string, tokens int) {
+		t.Helper()
+		if _, err := a.Complete(ctx, text, tokens); err != nil {
+			t.Fatalf("Complete(%q) error = %v", text, err)
+		}
+	}
+	inputs := func(t *testing.T, fake *fakeNative, want ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(fake.inputs, want) {
+			t.Fatalf("inputs = %q, want %q", fake.inputs, want)
+		}
+	}
+	pair := func(t *testing.T, fake *fakeNative, stateless bool) (*processRuntime, *Agent, *Agent, *func(string) bool) {
+		runtime, agents, fail := conversationRuntime(t, fake,
+			Config{System: "user: a", Stateless: stateless}, Config{System: "user: b"})
+		return runtime, agents[0], agents[1], fail
+	}
+
+	t.Run("switch replays", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, b, _ := pair(t, fake, false)
+		send(t, a, "one", 7)
+		send(t, b, "two", 1)
+		send(t, a, "three", 1)
+		inputs(t, fake, "one", "two", "one", "three")
+		if got, want := fake.systems, []string{"user: a", "user: b", "user: a"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("systems = %q, want %q", got, want)
+		}
+		if got, want := fake.tokens, []int32{7, 1, 7, 1}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("tokens = %v, want %v", got, want)
+		}
+	})
+	t.Run("no replay while active", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, _, _ := pair(t, fake, false)
+		send(t, a, "one", 1)
+		send(t, a, "two", 1)
+		inputs(t, fake, "one", "two")
+	})
+	t.Run("reset forgets", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, b, _ := pair(t, fake, false)
+		send(t, a, "one", 1)
+		if err := a.Reset(ctx); err != nil {
+			t.Fatal(err)
+		}
+		send(t, b, "two", 1)
+		send(t, a, "three", 1)
+		inputs(t, fake, "one", "two", "three")
+	})
+	t.Run("stateless keeps one request", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, b, _ := pair(t, fake, true)
+		send(t, a, "one", 1)
+		send(t, b, "two", 1)
+		send(t, a, "three", 1)
+		send(t, b, "four", 1)
+		send(t, b, "five", 1)
+		inputs(t, fake, "one", "two", "three", "two", "four", "five")
+	})
+	t.Run("failed turn not replayed", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, b, _ := pair(t, fake, false)
+		send(t, a, "one", 1)
+		fake.completeCode = -1
+		if _, err := a.Complete(ctx, "refused", 1); err == nil {
+			t.Fatal("refused turn succeeded")
+		}
+		fake.completeCode = 0
+		send(t, b, "two", 1)
+		send(t, a, "three", 1)
+		inputs(t, fake, "one", "refused", "two", "one", "three")
+	})
+	t.Run("truncated turn replayed", func(t *testing.T) {
+		fake := &fakeNative{responses: [][]byte{[]byte(`{"type":"respond","error_code":"truncated"}`)}}
+		_, a, b, _ := pair(t, fake, false)
+		send(t, a, "one", 3)
+		send(t, b, "two", 1)
+		send(t, a, "three", 1)
+		inputs(t, fake, "one", "two", "one", "three")
+		if fake.tokens[2] != 3 {
+			t.Fatalf("replayed tokens = %d, want 3", fake.tokens[2])
+		}
+	})
+	t.Run("failed restore", func(t *testing.T) {
+		fake := &fakeNative{}
+		runtime, a, b, fail := pair(t, fake, false)
+		send(t, a, "one", 1)
+		send(t, a, "two", 1)
+		send(t, b, "other", 1)
+		*fail = func(input string) bool { return input == "two" }
+		_, err := a.Complete(ctx, "three", 1)
+		var native *NativeError
+		if !errors.As(err, &native) || native.Operation != "restore conversation" ||
+			native.Detail != "replay detail" ||
+			!strings.HasPrefix(err.Error(), "cactus: restore conversation failed") {
+			t.Fatalf("Complete() error = %v", err)
+		}
+		if runtime.active != nil {
+			t.Fatal("agent bound after a failed restore")
+		}
+		inputs(t, fake, "one", "two", "other", "one", "two")
+		*fail = nil
+		send(t, a, "three", 1)
+		inputs(t, fake, "one", "two", "other", "one", "two", "one", "two", "three")
+		if len(fake.systems) != 4 {
+			t.Fatalf("initializations = %d, want 4", len(fake.systems))
+		}
+	})
+	t.Run("close clears", func(t *testing.T) {
+		fake := &fakeNative{}
+		_, a, _, _ := pair(t, fake, false)
+		send(t, a, "one", 1)
+		if err := a.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if a.history != nil {
+			t.Fatalf("history = %v after Close", a.history)
+		}
+	})
+}
+
+func TestRunRestoresConversationAfterHandlerUsesAnotherAgent(t *testing.T) {
+	t.Parallel()
+	for _, stateless := range []bool{false, true} {
+		fake := &fakeNative{responses: [][]byte{
+			[]byte(`{"type":"call","function_calls":[{"name":"lookup","arguments":{}}]}`),
+		}}
+		var other *Agent
+		lookup := func(ctx context.Context, _ json.RawMessage) (any, error) {
+			if _, err := other.Complete(ctx, "b", 1); err != nil {
+				return nil, err
+			}
+			return "found", nil
+		}
+		_, agents, _ := conversationRuntime(t, fake,
+			Config{System: "user: a", Stateless: stateless,
+				Tools: []Tool{{Schema: ToolSchema{Name: "lookup"}, Handler: lookup}}},
+			Config{System: "user: b"})
+		other = agents[1]
+		if _, err := agents[0].Run(context.Background(), "query", 0, 1); err != nil {
+			t.Fatalf("stateless=%v: Run() error = %v", stateless, err)
+		}
+		if got, want := fake.inputs, []string{"query", "b", "query", `["found"]`}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("stateless=%v: inputs = %q, want %q", stateless, got, want)
+		}
+		if got, want := fake.systems, []string{"user: a", "user: b", "user: a"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("stateless=%v: systems = %q, want %q", stateless, got, want)
+		}
+	}
+}
+
+func TestEmbedRestoresConversation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fake := &fakeNative{}
+	runtime, agents, _ := conversationRuntime(t, fake, Config{System: "user: a"}, Config{System: "user: b"})
+	runtime.api.embed = func(_ *byte, output []float32, _ int32) int32 {
+		if len(output) > 0 {
+			output[0] = 1
+		}
+		return 1
+	}
+	a, b := agents[0], agents[1]
+	for _, step := range []func() error{
+		func() error { _, err := a.Complete(ctx, "one", 1); return err },
+		func() error { _, err := b.Complete(ctx, "two", 1); return err },
+		func() error { _, err := a.Embed(ctx, "x"); return err },
+		func() error { _, err := a.Complete(ctx, "three", 1); return err },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := fake.inputs, []string{"one", "two", "one", "three"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("inputs = %q, want %q", got, want)
 	}
 }

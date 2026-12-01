@@ -656,3 +656,34 @@ func TestWhistleLanguagesFromWeights(t *testing.T) {
 		t.Fatal("missing weights returned languages")
 	}
 }
+
+func TestWhistleCompleteRecordsTranscript(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, test := range []struct {
+		transcript string
+		want       []string
+	}{
+		{"set it to 21", []string{"", "two", "set it to 21", "[{}]"}},
+		{"", []string{"", "two", "[{}]"}},
+	} {
+		fake := &fakeNative{responses: [][]byte{
+			[]byte(`{"type":"call","function_calls":[],"audio_text":"` + test.transcript + `"}`),
+		}}
+		runtime, agents, _ := conversationRuntime(t, fake, Config{System: "user: a"}, Config{System: "user: b"})
+		a, b := agents[0], agents[1]
+		w := newTestWhistle(t, runtime)
+		if _, err := w.Complete(ctx, a, []float32{0}, AudioOptions{}, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Complete(ctx, "two", 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Complete(ctx, "[{}]", 1); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(fake.inputs, test.want) {
+			t.Fatalf("transcript %q: inputs = %q, want %q", test.transcript, fake.inputs, test.want)
+		}
+	}
+}

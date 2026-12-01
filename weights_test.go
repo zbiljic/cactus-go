@@ -123,7 +123,10 @@ func TestCustomWeightsConfidenceUsesLoadedBytes(t *testing.T) {
 		}
 		other.runtime = runtime
 		for _, a := range []*Agent{other, first} {
-			fake.responses = append(fake.responses, []byte(`{"type":"call","confidence":0.9}`))
+			// One response per replayed turn, then one for this request.
+			for range len(a.history) + 1 {
+				fake.responses = append(fake.responses, []byte(`{"type":"call","confidence":0.9}`))
+			}
 			response, err := a.Complete(context.Background(), "hello", 1)
 			want := calibrated
 			if a == first {

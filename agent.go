@@ -205,6 +205,10 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 	if err := ctx.Err(); err != nil {
 		return Response{}, err
 	}
+	if reset {
+		// Clear first, so the bind does not replay turns about to be discarded.
+		a.history = nil
+	}
 	if err := a.runtime.bindLocked(a); err != nil {
 		return Response{}, err
 	}
@@ -218,6 +222,11 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 		a.buffer,
 		int32(len(a.buffer)),
 	)
+	if code >= 0 {
+		// The engine keeps an accepted turn whatever its response says,
+		// such as a truncated answer.
+		a.history = append(a.history, turn{input: input, maxNewTokens: int32(maxNewTokens)})
+	}
 	return a.decodeResponse(code)
 }
 
@@ -244,17 +253,22 @@ func (a *Agent) decodeResponse(code int32) (Response, error) {
 // The caller must hold the runtime mutex.
 func nativeOutput(api *nativeAPI, operation string, code int32, buffer []byte) ([]byte, error) {
 	if code < 0 {
-		end := bytes.IndexByte(buffer, 0)
-		if end < 0 {
-			end = len(buffer)
-		}
-		return nil, api.failure(operation, code, string(buffer[:end]))
+		return nil, api.failure(operation, code, cStringPrefix(buffer))
 	}
 	end := bytes.IndexByte(buffer, 0)
 	if end < 0 {
 		return nil, errors.New("cactus: engine response exceeds buffer")
 	}
 	return buffer[:end], nil
+}
+
+// cStringPrefix returns the bytes of buffer before its first NUL, or all of
+// it without one.
+func cStringPrefix(buffer []byte) string {
+	if end := bytes.IndexByte(buffer, 0); end >= 0 {
+		return string(buffer[:end])
+	}
+	return string(buffer)
 }
 
 // Run completes a query, rejects engine validation warnings, and executes
@@ -348,6 +362,7 @@ func (a *Agent) Close() error {
 	}
 	a.closed = true
 	a.buffer = nil
+	a.history = nil
 	return nil
 }
 
@@ -361,6 +376,7 @@ func (a *Agent) Reset(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	a.history = nil
 	if err := a.runtime.bindLocked(a); err != nil {
 		return err
 	}

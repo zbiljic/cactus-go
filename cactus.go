@@ -120,7 +120,9 @@ type Config struct {
 
 // Agent is a Needle conversation bound to a process-global native runtime.
 // Create one with New. Methods are safe for concurrent use; native calls for
-// one generation are serialized.
+// one generation are serialized. Each agent keeps its own conversation: after
+// another agent of its generation was created or ran, its next request first
+// sends its turns since the last Reset again.
 type Agent struct {
 	runtime       *processRuntime
 	generation    int
@@ -134,4 +136,13 @@ type Agent struct {
 	toolIndexPath []byte
 	buffer        []byte
 	closed        bool
+	// history holds the turns the engine accepted since the conversation
+	// started, guarded by the runtime mutex.
+	history []turn
+}
+
+// turn is an input the engine accepted, kept NUL-terminated for replay.
+type turn struct {
+	input        []byte
+	maxNewTokens int32
 }

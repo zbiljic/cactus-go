@@ -182,12 +182,20 @@ func (r *processRuntime) bindLocked(a *Agent) error {
 		}
 		r.activeBlob = blob
 		r.activeWeights = a.weightsPath
-		r.active = nil
 	}
 	a.calibrated = !a.tuned || (a.generation == 3 && confidenceHeadPresent(r.activeBlob))
+	r.active = nil
 	if code := r.api.init(bytePointer(a.system), bytePointer(a.tools), bytePointer(a.toolIndexPath)); code < 0 {
-		r.active = nil
 		return r.api.failure("initialize", code, "")
+	}
+	// Restore the agent's conversation; the replayed answers are discarded.
+	// On failure the agent stays unbound and keeps its history, so the next
+	// request initializes it and replays again.
+	for _, t := range a.history {
+		clear(a.buffer)
+		if code := r.api.complete(bytePointer(t.input), t.maxNewTokens, a.buffer, int32(len(a.buffer))); code < 0 {
+			return r.api.failure("restore conversation", code, cStringPrefix(a.buffer))
+		}
 	}
 	r.active = a
 	return nil

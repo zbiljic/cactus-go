@@ -301,3 +301,65 @@ func callsJSON(calls []FunctionCall) string {
 	data, _ := json.Marshal(calls)
 	return string(data)
 }
+
+// TestNativeConversations checks that an agent continues its own conversation
+// after another agent used the engine: its answer to the tool results matches
+// an agent that sent the same turns alone.
+func TestNativeConversations(t *testing.T) {
+	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
+		t.Skip("set CACTUS_TEST_NATIVE=1 to test conversations on the engine")
+	}
+	type city struct {
+		City string `json:"city"`
+	}
+	type alarm struct {
+		Hour int `json:"hour"`
+	}
+	ctx := context.Background()
+	const system = "date: 2026-11-23 Mon 10:00"
+	weatherTools := []Tool{{Schema: SchemaFor[city]("get_weather", "Get the current weather for a city.")}}
+	newAgent := func(tools []Tool) *Agent {
+		a, err := New(ctx, Config{Tools: tools, System: system})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	const query, results = "what's the weather in Oslo", `[{"city":"Oslo","temp_c":21}]`
+	complete := func(a *Agent, text string) Response {
+		t.Helper()
+		response, err := a.Complete(ctx, text, 0)
+		if err != nil {
+			t.Fatalf("Complete(%q) error = %v", text, err)
+		}
+		return response
+	}
+
+	alone := newAgent(weatherTools)
+	if first := complete(alone, query); len(first.FunctionCalls) == 0 {
+		t.Skipf("the model did not call a tool for %q: %+v", query, first)
+	}
+	expected := complete(alone, results)
+
+	weather := newAgent(weatherTools)
+	alarms := newAgent([]Tool{{Schema: SchemaFor[alarm]("set_alarm", "Set an alarm for an hour of the day.")}})
+	complete(weather, query)
+	complete(alarms, "set an alarm for 7")
+	got := complete(weather, results)
+	t.Logf("alone=%s %s switched=%s %s", expected.Type, callsJSON(expected.FunctionCalls), got.Type, callsJSON(got.FunctionCalls))
+	if len(got.FunctionCalls) != len(expected.FunctionCalls) {
+		t.Fatalf("calls = %s, want %s", callsJSON(got.FunctionCalls), callsJSON(expected.FunctionCalls))
+	}
+	for i, call := range got.FunctionCalls {
+		var have, want any
+		if json.Unmarshal(call.Arguments, &have) != nil ||
+			json.Unmarshal(expected.FunctionCalls[i].Arguments, &want) != nil ||
+			call.Name != expected.FunctionCalls[i].Name || !reflect.DeepEqual(have, want) {
+			t.Fatalf("calls = %s, want %s", callsJSON(got.FunctionCalls), callsJSON(expected.FunctionCalls))
+		}
+	}
+	if got.Type != expected.Type {
+		t.Fatalf("type = %q, want %q", got.Type, expected.Type)
+	}
+}
