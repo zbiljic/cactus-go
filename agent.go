@@ -150,7 +150,6 @@ func prepareAgent(config Config) (*Agent, error) {
 		weightsPath:   weightsPath,
 		toolIndexPath: toolIndexPath,
 		buffer:        make([]byte, bufferSize),
-		dateSchemas:   dateSchemas(toolsJSON),
 	}, nil
 }
 
@@ -180,16 +179,13 @@ func resolveLibraryPath(ctx context.Context, config Config) (string, error) {
 	})
 }
 
-// Complete performs raw inference without applying response validation. It
-// adds to Validation.Ungrounded each date or date-time argument whose year is
-// not written in the conversation, nor, when text names a relative day such as
-// "tomorrow" or a weekday, in the system facts. Without any written year it
-// adds nothing.
+// Complete performs raw inference without applying response validation;
+// Validation is what the engine reports.
 func (a *Agent) Complete(ctx context.Context, text string, maxNewTokens int) (Response, error) {
-	return a.complete(ctx, text, maxNewTokens, a.stateless, true)
+	return a.complete(ctx, text, maxNewTokens, a.stateless)
 }
 
-func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, reset, ground bool) (Response, error) {
+func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, reset bool) (Response, error) {
 	if err := ctx.Err(); err != nil {
 		return Response{}, err
 	}
@@ -214,7 +210,6 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 	}
 	if reset {
 		a.runtime.api.reset()
-		clear(a.years)
 	}
 	clear(a.buffer)
 	code := a.runtime.api.complete(
@@ -223,27 +218,7 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 		a.buffer,
 		int32(len(a.buffer)),
 	)
-	response, err := a.decodeResponse(code)
-	if err == nil {
-		// A refused input, such as a prompt while calls are pending, is not
-		// part of the conversation.
-		a.addYears(text)
-	}
-	if err == nil && ground {
-		groundDates(&response, a.dateSchemas, a.years, a.systemText(), text)
-	}
-	return response, err
-}
-
-// addYears records the years written in text; called with the runtime mutex
-// held.
-func (a *Agent) addYears(text string) {
-	for year := range sourceYears(text) {
-		if a.years == nil {
-			a.years = make(map[int]bool)
-		}
-		a.years[year] = true
-	}
+	return a.decodeResponse(code)
 }
 
 func (a *Agent) systemText() string {
@@ -345,7 +320,7 @@ func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens in
 		if err != nil {
 			return Response{}, fmt.Errorf("cactus: encode tool results: %w", err)
 		}
-		response, err = a.complete(ctx, string(payload), maxNewTokens, false, false)
+		response, err = a.complete(ctx, string(payload), maxNewTokens, false)
 		if err != nil {
 			return Response{}, err
 		}
@@ -396,7 +371,6 @@ func (a *Agent) Reset(ctx context.Context) error {
 		return err
 	}
 	a.runtime.api.reset()
-	clear(a.years)
 	return nil
 }
 

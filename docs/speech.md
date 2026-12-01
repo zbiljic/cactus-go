@@ -71,9 +71,8 @@ response, err := speech.Complete(ctx, agent, pcm, cactus.AudioOptions{},
 ```
 
 The response includes optional `AudioText`, `AudioLanguage`, `AudioWords`,
-`AudioTTFTMS` and `AudioDecodeTPS` fields. This is a raw completion that flags
-dates against the years heard, as `Complete` does with written years: validate
-it with `ValidateResponse`, passing `AudioText` as a source, before acting on
+`AudioTTFTMS` and `AudioDecodeTPS` fields. This is a raw completion whose
+`Validation` is the engine's: check it with `ValidateResponse` before acting on
 calls, and never execute suppressed calls automatically. Stateless agents reset
 once before the audio request; stateful agents retain context for manual
 tool-result continuations. While calls of an earlier turn wait for their

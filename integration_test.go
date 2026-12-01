@@ -218,11 +218,16 @@ func TestNativeThreads(t *testing.T) {
 	}
 }
 
-// TestNativeDateGrounding checks date grounding on engine output: a date is
-// flagged exactly when its year is neither written nor licensed.
-func TestNativeDateGrounding(t *testing.T) {
+// TestNativeEngineGrounding checks the engine's own grounding: a written
+// amount and a written or relative date are not flagged, and a date is flagged
+// when its year is not the one the query writes.
+func TestNativeEngineGrounding(t *testing.T) {
 	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
-		t.Skip("set CACTUS_TEST_NATIVE=1 to test date grounding on the engine")
+		t.Skip("set CACTUS_TEST_NATIVE=1 to test grounding on the engine")
+	}
+	type payment struct {
+		Amount float64 `json:"amount"`
+		To     string  `json:"to"`
 	}
 	type event struct {
 		Title string `json:"title"`
@@ -230,7 +235,10 @@ func TestNativeDateGrounding(t *testing.T) {
 	}
 	ctx := context.Background()
 	agent, err := New(ctx, Config{
-		Tools:     []Tool{{Schema: SchemaFor[event]("create_event", "Create a calendar event.")}},
+		Tools: []Tool{
+			{Schema: SchemaFor[payment]("pay", "Send money to a person.")},
+			{Schema: SchemaFor[event]("create_event", "Create a calendar event.")},
+		},
 		System:    "date: 2026-11-25 Wed 14:30",
 		Stateless: true,
 	})
@@ -241,36 +249,55 @@ func TestNativeDateGrounding(t *testing.T) {
 	checked := 0
 	for _, test := range []struct {
 		query string
-		// years are the years a date may carry; nil means it is not checked.
-		years []int
+		tool  string
+		// flagged reports whether the engine should flag the call's arguments.
+		flagged func(t *testing.T, arguments json.RawMessage) (path string, want bool, ok bool)
 	}{
-		{"plan the 2030 kickoff on Jan 3rd 2030", []int{2030}},
-		{"add review on 5th September 2031", []int{2031}},
-		{"add the March 2019 reunion follow-up tomorrow", []int{2019, 2026}},
-		{"schedule dentist tomorrow", nil},
+		{"send $25.50 to Tom", "pay", func(t *testing.T, raw json.RawMessage) (string, bool, bool) {
+			var arguments payment
+			if err := json.Unmarshal(raw, &arguments); err != nil || arguments.Amount != 25.5 {
+				return "", false, false
+			}
+			return "pay.amount", false, true
+		}},
+		{"add review on 5th September 2031", "create_event", func(t *testing.T, raw json.RawMessage) (string, bool, bool) {
+			var arguments event
+			if err := json.Unmarshal(raw, &arguments); err != nil || len(arguments.Date) < 4 {
+				t.Fatalf("create_event arguments = %s", raw)
+			}
+			year, _ := strconv.Atoi(arguments.Date[:4])
+			return "create_event.date", year != 2031, true
+		}},
+		{"schedule dentist tomorrow", "create_event", func(*testing.T, json.RawMessage) (string, bool, bool) {
+			return "create_event.date", false, true
+		}},
 	} {
 		response, err := agent.Complete(ctx, test.query, 0)
 		if err != nil {
 			t.Fatalf("Complete(%q) error = %v", test.query, err)
 		}
-		if len(response.FunctionCalls) != 1 {
-			t.Logf("Complete(%q) returned %d calls; not checked", test.query, len(response.FunctionCalls))
+		t.Logf("%q -> calls=%s validation=%+v", test.query, callsJSON(response.FunctionCalls), response.Validation)
+		if len(response.FunctionCalls) != 1 || response.FunctionCalls[0].Name != test.tool {
+			t.Logf("Complete(%q) did not return one %s call; not checked", test.query, test.tool)
 			continue
 		}
-		var arguments event
-		if err := json.Unmarshal(response.FunctionCalls[0].Arguments, &arguments); err != nil || len(arguments.Date) < 4 {
-			t.Fatalf("Complete(%q) arguments = %s", test.query, response.FunctionCalls[0].Arguments)
+		path, want, ok := test.flagged(t, response.FunctionCalls[0].Arguments)
+		if !ok {
+			t.Logf("Complete(%q) arguments %s; not checked", test.query, response.FunctionCalls[0].Arguments)
+			continue
 		}
-		year, _ := strconv.Atoi(arguments.Date[:4])
-		wantFlag := test.years != nil && !slices.Contains(test.years, year)
-		flagged := response.Validation != nil && slices.Contains(response.Validation.Ungrounded, "create_event.date")
-		if flagged != wantFlag {
-			t.Errorf("Complete(%q) date %s flagged = %v, want %v", test.query, arguments.Date, flagged, wantFlag)
+		flagged := response.Validation != nil && slices.Contains(response.Validation.Ungrounded, path)
+		if flagged != want {
+			t.Errorf("Complete(%q) %s flagged = %v, want %v", test.query, path, flagged, want)
 		}
-		t.Logf("%q -> %s flagged=%v", test.query, arguments.Date, flagged)
 		checked++
 	}
 	if checked == 0 {
 		t.Fatal("no case returned a single call to check")
 	}
+}
+
+func callsJSON(calls []FunctionCall) string {
+	data, _ := json.Marshal(calls)
+	return string(data)
 }
