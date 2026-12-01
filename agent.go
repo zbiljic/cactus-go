@@ -291,6 +291,11 @@ func cStringPrefix(buffer []byte) string {
 // for their results: send them, one per call in call order, with Complete,
 // or call Reset before the next request. When Run fails after a call turn,
 // such as on a cancelled context, call Reset.
+//
+// Response.StopReason says why Run stopped: StopDone when the model answered
+// without calls, StopRepeated before a repeated tool, StopTruncated when the
+// last turn ran out of tokens, StopMaxSteps when the steps ran out with calls
+// left, and StopRejected, with the error, when validation rejected a turn.
 func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens int) (Response, error) {
 	if maxSteps == 0 {
 		maxSteps = DefaultMaxSteps
@@ -307,6 +312,7 @@ func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens in
 	used := make(map[string]bool)
 	if err := ValidateResponse(response); err != nil {
 		response.Results = executed
+		response.StopReason = StopRejected
 		return response, fmt.Errorf("cactus: run: %w", err)
 	}
 	for range maxSteps {
@@ -334,11 +340,29 @@ func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens in
 		}
 		if err := ValidateResponse(response); err != nil {
 			response.Results = executed
+			response.StopReason = StopRejected
 			return response, fmt.Errorf("cactus: run: %w", err)
 		}
 	}
 	response.Results = executed
+	response.StopReason = runStopReason(response, used)
 	return response, nil
+}
+
+// runStopReason classifies the last response of a Run that was not rejected.
+// A repeat comes first: more steps would not execute that turn either.
+func runStopReason(response Response, used map[string]bool) StopReason {
+	calls := response.Type == ResponseCall && len(response.FunctionCalls) > 0
+	switch {
+	case calls && usesTool(used, response.FunctionCalls):
+		return StopRepeated
+	case response.ErrorCode != nil && *response.ErrorCode == "truncated":
+		return StopTruncated
+	case calls:
+		return StopMaxSteps
+	default:
+		return StopDone
+	}
 }
 
 // usesTool reports whether a call in turn names a tool in used.

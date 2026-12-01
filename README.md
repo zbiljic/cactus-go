@@ -150,6 +150,12 @@ before a turn that calls a tool an earlier turn executed and returns that
 response, after validation, without an error. Its calls repeat completed work,
 so do not execute them. A manual loop with `Complete` needs its own guard.
 
+`Run` sets `Response.StopReason` to say why it stopped: `StopDone` when the
+model answered without calls, including a refusal; `StopRepeated` for this
+stop; `StopTruncated` when `maxNewTokens` ran out; `StopMaxSteps` when the
+steps ran out with calls left unexecuted; or `StopRejected` when validation
+rejected a turn, with the error returned too.
+
 ## Pending calls
 
 After a turn with calls, the Cactus engine waits for their results: the next

@@ -747,6 +747,10 @@ func TestRunValidation(t *testing.T) {
 			if err := json.Unmarshal(test.responses[test.wantCompletes-1], &wantResponse); err != nil {
 				t.Fatal(err)
 			}
+			wantResponse.StopReason = StopDone
+			if test.wantError != "" {
+				wantResponse.StopReason = StopRejected
+			}
 			wantResponse.Results = make([]any, test.wantResults)
 			for i := range wantResponse.Results {
 				wantResponse.Results[i] = "ok"

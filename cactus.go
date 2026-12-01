@@ -28,6 +28,23 @@ const (
 	ResponseText    ResponseType = "text"
 )
 
+// StopReason says why Run stopped.
+type StopReason string
+
+const (
+	// StopDone means the model answered without calls, including a refusal.
+	StopDone StopReason = "done"
+	// StopRepeated means the last turn calls a tool an earlier turn executed.
+	StopRepeated StopReason = "repeated"
+	// StopTruncated means the last turn ran out of max new tokens.
+	StopTruncated StopReason = "truncated"
+	// StopMaxSteps means the steps ran out with the last turn's calls unexecuted.
+	StopMaxSteps StopReason = "max_steps"
+	// StopRejected means validation rejected the last turn; Run also returns
+	// the error.
+	StopRejected StopReason = "rejected"
+)
+
 // FunctionCall is a tool invocation selected by the model.
 type FunctionCall struct {
 	Name      string          `json:"name"`
@@ -57,6 +74,7 @@ type Response struct {
 	DecodeTPS       float64         `json:"decode_tps"`
 	PeakRAMMB       float64         `json:"peak_ram_mb"`
 	Results         []any           `json:"results,omitempty"`
+	StopReason      StopReason      `json:"stop_reason,omitempty"` // set only by Run
 	Validation      *Validation     `json:"validation,omitempty"`
 	AudioText       *string         `json:"audio_text,omitempty"`
 	AudioLanguage   *string         `json:"audio_language,omitempty"`
