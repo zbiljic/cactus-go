@@ -12,7 +12,4 @@ func TestDateFact(t *testing.T) {
 	if got, want := DateFact(at), "date: 2026-07-21 Tue 14:30"; got != want {
 		t.Fatalf("DateFact() = %q, want %q", got, want)
 	}
-	if got := dateFactPattern.ReplaceAllString(DateFact(at), ""); got != "" {
-		t.Fatalf("date fact pattern leaves %q", got)
-	}
 }

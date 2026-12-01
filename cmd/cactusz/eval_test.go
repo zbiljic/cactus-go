@@ -401,15 +401,12 @@ func TestEvaluateResponseRejectsFlaggedCalls(t *testing.T) {
 		Validation:    &cactus.Validation{Ungrounded: []string{"pay.amount"}},
 	}
 	want := []evaluationExpectation{{name: "pay", arguments: json.RawMessage(`{"amount":25.5}`), hasArguments: true}}
-	if result := evaluateResponse(response, want, "pay $25.50"); !result.exact || result.rejected != "" {
-		t.Fatalf("sourced number: %#v", result)
-	}
-	result := evaluateResponse(response, want, "pay the usual")
+	result := evaluateResponse(response, want)
 	if result.exact || result.name || !strings.Contains(result.rejected, "pay.amount") ||
 		!strings.Contains(result.detail, "rejected:") {
-		t.Fatalf("unsourced number: %#v", result)
+		t.Fatalf("flagged number: %#v", result)
 	}
-	if result := evaluateResponse(response, nil, "pay the usual"); !result.exact {
+	if result := evaluateResponse(response, nil); !result.exact {
 		t.Fatalf("rejected call scored against no call: %#v", result)
 	}
 }
@@ -438,10 +435,10 @@ func TestEvalCriticalCases(t *testing.T) {
 		return response
 	}
 	fake := &fakeAgent{responses: []cactus.Response{
-		call(`{"minutes":75}`, "set_timer.minutes"),
+		call(`{"minutes":75}`, ""),
 		call(`{"minutes":5}`, ""),
 		call(`{"minutes":1}`, "set_timer.minutes"),
-		call(`{"minutes":40}`, "set_timer.minutes"),
+		call(`{"minutes":40}`, ""),
 	}}
 	app, stdout, stderr := testApplication("")
 	var gotConfig cactus.Config

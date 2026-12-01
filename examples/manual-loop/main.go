@@ -29,7 +29,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := cactus.ValidateResponse(response, query); err != nil {
+	if err := cactus.ValidateResponse(response); err != nil {
 		log.Fatal(err)
 	}
 	if response.Type != cactus.ResponseCall || len(response.FunctionCalls) == 0 {
@@ -57,7 +57,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := cactus.ValidateResponse(response, query); err != nil {
+	if err := cactus.ValidateResponse(response); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("final response: %s\n", response.Type)

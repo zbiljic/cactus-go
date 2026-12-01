@@ -126,13 +126,13 @@ Facts are fixed when the agent is created.
 ## Validation
 
 `Run` rejects a turn the engine flags as negated or ungrounded before executing
-any of its calls. The engine can flag a number the user did write, such as 25.5
-for "$25.50", so a flagged number is accepted when it appears in the query or
-the system facts, other than in the date fact. For manual loops, pass the input
-text to `ValidateResponse` as a source:
+any of its calls. `Validation` is what the engine reports: a number the
+conversation and system facts never state, a string an English request never
+states, and a date whose year the conversation never writes while it writes
+another. Manual loops call `ValidateResponse`:
 
 ```go
-if err := cactus.ValidateResponse(response, query); err != nil {
+if err := cactus.ValidateResponse(response); err != nil {
 	log.Fatal(err)
 }
 ```

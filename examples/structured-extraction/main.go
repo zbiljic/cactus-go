@@ -31,7 +31,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := cactus.ValidateResponse(response, text); err != nil {
+	if err := cactus.ValidateResponse(response); err != nil {
 		log.Fatal(err)
 	}
 	extracted, err := cactus.Extract[invoice](response)

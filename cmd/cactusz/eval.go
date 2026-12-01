@@ -94,10 +94,9 @@ func (a *application) runEval(ctx context.Context, args []string) error {
 
 Each line must contain "input" and a "want" array. Expectations may be tool
 names or objects with "name" and "arguments" fields, matched in any order and
-with strings compared without case. Calls that response validation rejects,
-with the input and system facts as sources, count as no call, and a failed
-response is scored by its calls. A case with "critical": true fails the run
-when it fails.`,
+with strings compared without case. Calls that response validation rejects
+count as no call, and a failed response is scored by its calls. A case with
+"critical": true fails the run when it fails.`,
 		"eval [options]",
 	)
 	var options agentOptions
@@ -198,7 +197,7 @@ func evaluateCases(
 			return report, fmt.Errorf("case %d complete: %w", index+1, err)
 		}
 		caseDuration := time.Since(caseStarted)
-		result := evaluateResponse(response, evaluation.want, evaluation.input, system)
+		result := evaluateResponse(response, evaluation.want)
 		if result.call {
 			summary.CallResponses++
 		}
@@ -425,8 +424,8 @@ func parseEvaluationExpectation(data []byte) (evaluationExpectation, error) {
 
 // evaluateResponse scores the calls of a response against the expected calls
 // in any order, whether or not the response reports success. Calls that
-// ValidateResponse rejects, with sources as its sources, count as no call.
-func evaluateResponse(response cactus.Response, want []evaluationExpectation, sources ...string) evaluationResult {
+// ValidateResponse rejects count as no call.
+func evaluateResponse(response cactus.Response, want []evaluationExpectation) evaluationResult {
 	result := evaluationResult{
 		call:       response.Success && response.Type == cactus.ResponseCall,
 		actual:     formatEvaluationCalls(response),
@@ -434,7 +433,7 @@ func evaluateResponse(response cactus.Response, want []evaluationExpectation, so
 	}
 	calls := response.FunctionCalls
 	if len(calls) > 0 {
-		if err := cactus.ValidateResponse(response, sources...); err != nil {
+		if err := cactus.ValidateResponse(response); err != nil {
 			result.rejected = err.Error()
 			calls = nil
 		}

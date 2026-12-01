@@ -221,10 +221,6 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 	return a.decodeResponse(code)
 }
 
-func (a *Agent) systemText() string {
-	return string(bytes.TrimSuffix(a.system, []byte{0}))
-}
-
 // decodeResponse is called with the runtime mutex held.
 func (a *Agent) decodeResponse(code int32) (Response, error) {
 	data, err := nativeOutput(a.runtime.api, "complete", code, a.buffer)
@@ -263,10 +259,9 @@ func nativeOutput(api *nativeAPI, operation string, code int32, buffer []byte) (
 
 // Run completes a query, rejects engine validation warnings, and executes
 // accepted tool calls until the model returns a final response. It uses
-// ValidateResponse, with the query and system facts as sources, to reject an
-// entire flagged turn before executing any tool calls, without retrying, and
-// returns the raw flagged response together with results from earlier
-// completed rounds.
+// ValidateResponse to reject an entire flagged turn before executing any tool
+// calls, without retrying, and returns the raw flagged response together with
+// results from earlier completed rounds.
 //
 // The model emits the calls of a multi-step request together, and can call a
 // tool again after seeing its result, often with altered arguments. It does so
@@ -294,10 +289,9 @@ func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens in
 	if err != nil {
 		return Response{}, err
 	}
-	sources := []string{query, a.systemText()}
 	executed := make([]any, 0)
 	used := make(map[string]bool)
-	if err := ValidateResponse(response, sources...); err != nil {
+	if err := ValidateResponse(response); err != nil {
 		response.Results = executed
 		return response, fmt.Errorf("cactus: run: %w", err)
 	}
@@ -324,7 +318,7 @@ func (a *Agent) Run(ctx context.Context, query string, maxSteps, maxNewTokens in
 		if err != nil {
 			return Response{}, err
 		}
-		if err := ValidateResponse(response, sources...); err != nil {
+		if err := ValidateResponse(response); err != nil {
 			response.Results = executed
 			return response, fmt.Errorf("cactus: run: %w", err)
 		}
