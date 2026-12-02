@@ -363,3 +363,85 @@ func TestNativeConversations(t *testing.T) {
 		t.Fatalf("type = %q, want %q", got.Type, expected.Type)
 	}
 }
+
+// TestNativeRender checks the engine's rendering and that rendering leaves the
+// active conversation as it was.
+func TestNativeRender(t *testing.T) {
+	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
+		t.Skip("set CACTUS_TEST_NATIVE=1 to test rendering on the engine")
+	}
+	ctx := context.Background()
+	weather := ToolSchema{
+		Name:        "get_weather",
+		Description: "Get the weather for a city.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"city":{"type":"string","description":"City name."},` +
+			`"days":{"type":"integer","minimum":1,"maximum":7}},"required":["city"]}`),
+	}
+	rendered, err := Render(ctx, RenderOptions{
+		System: `{"locale":"en-US","date":"2026-07-21T14:30"}`,
+		Tools:  []ToolSchema{weather},
+		Calls:  []FunctionCall{{Name: "get_weather", Arguments: json.RawMessage(`{"city":"Oslo"}`)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rendered.Tools, "Must be between 1 and 7.") || !rendered.Valid {
+		t.Errorf("rendered = %+v", rendered)
+	}
+	if want := "date: 2026-07-21 Tue 14:30; locale: en-US"; rendered.System != want {
+		t.Errorf("system = %q, want %q", rendered.System, want)
+	}
+	unknown, err := Render(ctx, RenderOptions{Tools: []ToolSchema{weather}, Calls: []FunctionCall{{Name: "send_email"}}})
+	if err != nil || unknown.Valid || unknown.Calls == "" {
+		t.Errorf("unknown call = %+v, %v", unknown, err)
+	}
+
+	system, tools, calls, err := renderInputs(RenderOptions{Tools: []ToolSchema{weather}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimes[3].mu.Lock()
+	small, err := renderLocked(runtimes[3].api, system, tools, calls, 16)
+	runtimes[3].mu.Unlock()
+	if err != nil || small.Tools != unknown.Tools || small.Calls != "[]" {
+		t.Errorf("16-byte buffer = %+v, %v", small, err)
+	}
+
+	newAgent := func() *Agent {
+		a, err := New(ctx, Config{Tools: []Tool{{Schema: weather}}, System: "date: 2026-11-23 Mon 10:00"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	turns := func(a *Agent, render bool) Response {
+		t.Helper()
+		var response Response
+		for i, text := range []string{"what's the weather in Oslo", `[{"city":"Oslo","temp_c":21}]`, "and tomorrow?"} {
+			if render && i == 2 {
+				other := RenderOptions{
+					System: "date: 2030-01-01 Tue 09:00; locale: de-DE",
+					Tools:  []ToolSchema{{Name: "set_alarm", Description: "Set an alarm."}},
+					Calls:  []FunctionCall{{Name: "set_alarm", Arguments: json.RawMessage(`{}`)}},
+				}
+				if _, err := Render(ctx, other); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if response, err = a.Complete(ctx, text, 0); err != nil {
+				t.Fatalf("Complete(%q) error = %v", text, err)
+			}
+		}
+		return response
+	}
+	answer := func(r Response) string { return string(r.Type) + " " + callsJSON(r.FunctionCalls) }
+	want := answer(turns(newAgent(), false))
+	if !strings.Contains(want, "Oslo") {
+		t.Skipf("the follow-up does not use the conversation: %s", want)
+	}
+	if got := answer(turns(newAgent(), true)); got != want {
+		t.Errorf("after Render the follow-up gives %s, want %s", got, want)
+	}
+}
