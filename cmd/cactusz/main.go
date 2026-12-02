@@ -207,6 +207,7 @@ type agentOptions struct {
 	toolsPath   string
 	system      string
 	systemFile  string
+	autoDate    bool
 	toolIndex   string
 	bufferSize  int
 	maxTokens   int
@@ -226,6 +227,7 @@ func addAgentFlags(flags *flag.FlagSet, options *agentOptions) {
 	flags.StringVar(&options.toolsPath, "tools", "", "path to a JSON array of tool schemas")
 	flags.StringVar(&options.system, "system", "", "session facts supplied as text")
 	flags.StringVar(&options.systemFile, "system-file", "", "path to session facts")
+	flags.BoolVar(&options.autoDate, "auto-date", false, "put the local date fact in front of the session facts")
 	flags.StringVar(&options.toolIndex, "tool-index", "", "path to persistent tool embeddings")
 	flags.IntVar(&options.bufferSize, "buffer-size", 0, "native response buffer size")
 	flags.IntVar(&options.maxTokens, "max-tokens", cactus.DefaultMaxNewTokens, "response token limit")
@@ -266,6 +268,7 @@ func (a *application) agentConfig(options agentOptions) (cactus.Config, error) {
 		Generation:    options.generation,
 		Tools:         tools,
 		System:        system,
+		AutoDate:      options.autoDate,
 		WeightsPath:   options.weightsPath,
 		ToolIndexPath: options.toolIndex,
 		BufferSize:    options.bufferSize,

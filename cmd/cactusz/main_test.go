@@ -191,6 +191,31 @@ func TestComplete(t *testing.T) {
 	}
 }
 
+func TestCompleteAutoDateFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		args []string
+		want bool
+	}{
+		{args: []string{"complete", "x"}},
+		{args: []string{"complete", "--auto-date", "x"}, want: true},
+	} {
+		app, _, stderr := testApplication("")
+		var gotConfig cactus.Config
+		app.deps.newAgent = func(_ context.Context, config cactus.Config) (session, error) {
+			gotConfig = config
+			return &fakeAgent{responses: []cactus.Response{{Type: cactus.ResponseText}}}, nil
+		}
+		if code := app.run(context.Background(), test.args); code != 0 {
+			t.Fatalf("%q exit code = %d, stderr = %q", test.args, code, stderr.String())
+		}
+		if gotConfig.AutoDate != test.want {
+			t.Fatalf("%q AutoDate = %v, want %v", test.args, gotConfig.AutoDate, test.want)
+		}
+	}
+}
+
 func TestCompleteValidationJSON(t *testing.T) {
 	t.Parallel()
 
