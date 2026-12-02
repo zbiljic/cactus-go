@@ -98,10 +98,11 @@ rejected, and an open stream returns `ErrStreamActive`.
 
 Whistle shares one serialized Cactus engine runtime and library path with the
 other models the engine runs, such as Needle 3 text.
-Loading or switching speech models preserves the active text conversation;
-switching text agents follows the existing reset rules. Audio options are
-cleared after each completion. An in-progress native call cannot be interrupted
-by context cancellation.
+Loading or switching speech models preserves the active text conversation; a
+text agent that runs after another one first replays its own turns, an audio
+turn as its transcript, or as an empty turn when it has none, such as silence.
+Audio options are cleared after each completion. An in-progress native call
+cannot be interrupted by context cancellation.
 
 `WhistleConfig.WeightsPath` selects a trusted custom speech archive;
 `LibraryPath` and `CacheDir` work like `Config`. The shared `.cact` format tag

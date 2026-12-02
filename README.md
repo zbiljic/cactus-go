@@ -314,8 +314,9 @@ base weights retain the engine's confidence scores.
 Both generations can run in the same process, with separate native runtimes.
 Each agent keeps its own conversation. An agent that runs again after another
 agent of its generation was created or ran first sends its turns since the last
-`Reset` again (an audio turn as its transcript), so a switch costs about as
-much as those turns. Call `Reset` or use `Stateless` to start over.
+`Reset` again (an audio turn as its transcript, or as an empty turn when it had
+none, such as silence), so a switch costs about as much as those turns. Call
+`Reset` or use `Stateless` to start over.
 After loading custom Needle 2 weights, returning to its embedded base model
 requires a separate process. Needle 3 can reload its base archive.
 

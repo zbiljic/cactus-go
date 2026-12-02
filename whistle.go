@@ -318,10 +318,14 @@ func (w *Whistle) Complete(ctx context.Context, textAgent *Agent, pcm []float32,
 	clear(a.buffer)
 	code := api.completeAudio(nil, pcmPointer(pcm), int32(len(pcm)), int32(maxNewTokens), a.buffer, int32(len(a.buffer)))
 	response, err := a.decodeResponse(code)
-	if err == nil && response.AudioText != nil && *response.AudioText != "" {
-		// The audio turn replays as its transcript.
-		input := append([]byte(*response.AudioText), 0)
-		a.history = append(a.history, turn{input: input, maxNewTokens: int32(maxNewTokens)})
+	if code >= 0 {
+		// The engine keeps an accepted audio turn; it replays as its transcript,
+		// or as an empty turn when there is none, such as for silence.
+		var transcript string
+		if err == nil && response.AudioText != nil {
+			transcript = *response.AudioText
+		}
+		a.history = append(a.history, turn{input: append([]byte(transcript), 0), maxNewTokens: int32(maxNewTokens)})
 	}
 	return response, err
 }

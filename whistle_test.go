@@ -665,7 +665,7 @@ func TestWhistleCompleteRecordsTranscript(t *testing.T) {
 		want       []string
 	}{
 		{"set it to 21", []string{"", "two", "set it to 21", "[{}]"}},
-		{"", []string{"", "two", "[{}]"}},
+		{"", []string{"", "two", "", "[{}]"}},
 	} {
 		fake := &fakeNative{responses: [][]byte{
 			[]byte(`{"type":"call","function_calls":[],"audio_text":"` + test.transcript + `"}`),
@@ -685,5 +685,109 @@ func TestWhistleCompleteRecordsTranscript(t *testing.T) {
 		if !reflect.DeepEqual(fake.inputs, test.want) {
 			t.Fatalf("transcript %q: inputs = %q, want %q", test.transcript, fake.inputs, test.want)
 		}
+	}
+}
+
+func TestWhistleCompleteRecordsUndecodableAndRejectedTurns(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, test := range []struct {
+		name     string
+		rejected bool
+		want     []string
+	}{
+		// An accepted turn whose response does not decode replays as empty.
+		{"undecodable", false, []string{"", "two", "", "[{}]"}},
+		// A rejected turn leaves the conversation as it was.
+		{"rejected", true, []string{"", "two", "[{}]"}},
+	} {
+		fake := &fakeNative{}
+		if !test.rejected {
+			fake.responses = [][]byte{[]byte("not json")}
+		}
+		runtime, agents, fail := conversationRuntime(t, fake, Config{System: "user: a"}, Config{System: "user: b"})
+		a, b := agents[0], agents[1]
+		w := newTestWhistle(t, runtime)
+		if test.rejected {
+			*fail = func(input string) bool { return input == "" }
+		}
+		_, err := w.Complete(ctx, a, []float32{0}, AudioOptions{}, 1)
+		*fail = nil
+		if err == nil || !test.rejected && !strings.Contains(err.Error(), "decode response") {
+			t.Fatalf("%s: Complete() error = %v", test.name, err)
+		}
+		if _, err := b.Complete(ctx, "two", 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Complete(ctx, "[{}]", 1); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(fake.inputs, test.want) {
+			t.Fatalf("%s: inputs = %q, want %q", test.name, fake.inputs, test.want)
+		}
+	}
+}
+
+// TestNativeSilentTurn checks that a silent audio turn replays after a switch:
+// the switched agent answers like one that sent the same turns alone.
+func TestNativeSilentTurn(t *testing.T) {
+	if os.Getenv("CACTUS_TEST_NATIVE") != "1" {
+		t.Skip("set CACTUS_TEST_NATIVE=1 to test silent turns on the engine")
+	}
+	type city struct {
+		City string `json:"city"`
+	}
+	type alarm struct {
+		Hour int `json:"hour"`
+	}
+	ctx := context.Background()
+	w, err := NewWhistle(ctx, WhistleConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	newAgent := func(tool Tool) *Agent {
+		a, err := New(ctx, Config{Tools: []Tool{tool}, System: "date: 2026-11-23 Mon 10:00"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	weather := Tool{Schema: SchemaFor[city]("get_weather", "Get the current weather for a city.")}
+	const query = "what's the weather in Oslo"
+	silence := make([]float32, SpeechSampleRate)
+	complete := func(a *Agent, text string) Response {
+		t.Helper()
+		response, err := a.Complete(ctx, text, 0)
+		if err != nil {
+			t.Fatalf("Complete(%q) error = %v", text, err)
+		}
+		return response
+	}
+	silent := func(a *Agent) {
+		t.Helper()
+		response, err := w.Complete(ctx, a, silence, AudioOptions{}, 0)
+		if err != nil || response.AudioText != nil && *response.AudioText != "" {
+			t.Fatalf("silent Complete() = %+v, %v, want no transcript", response, err)
+		}
+	}
+
+	alone := newAgent(weather)
+	silent(alone)
+	expected := complete(alone, query)
+
+	switched := newAgent(weather)
+	silent(switched)
+	complete(newAgent(Tool{Schema: SchemaFor[alarm]("set_alarm", "Set an alarm for an hour of the day.")}), "set an alarm for 7")
+	got := complete(switched, query)
+	if expected.Confidence == nil || got.Confidence == nil {
+		t.Fatalf("confidence alone=%v switched=%v, want both", expected.Confidence, got.Confidence)
+	}
+	t.Logf("alone=%s %s %.4f switched=%s %s %.4f", expected.Type, callsJSON(expected.FunctionCalls), *expected.Confidence,
+		got.Type, callsJSON(got.FunctionCalls), *got.Confidence)
+	if got.Type != expected.Type || callsJSON(got.FunctionCalls) != callsJSON(expected.FunctionCalls) ||
+		math.Abs(*got.Confidence-*expected.Confidence) > 1e-6 {
+		t.Fatal("the switched agent answered differently")
 	}
 }
