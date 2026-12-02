@@ -13,20 +13,6 @@ import (
 	"time"
 )
 
-type agent struct {
-	runtime       *processRuntime
-	generation    int
-	tuned         bool
-	calibrated    bool
-	stateless     bool
-	handlers      map[string]ToolHandler
-	system        []byte
-	tools         []byte
-	weightsPath   string
-	toolIndexPath []byte
-	buffer        []byte
-}
-
 // New initializes an Agent, downloading the selected engine and any required
 // base weights when they are not cached. Generation 3 is the default.
 func New(ctx context.Context, config Config) (*Agent, error) {

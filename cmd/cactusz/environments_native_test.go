@@ -100,7 +100,7 @@ func runEnvironmentSuite(t *testing.T, directory string) evaluationReport {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = agent.Close() })
-	report, err := evaluateCases(ctx, agent, cases, config.System, 0, nil)
+	report, err := evaluateCases(ctx, agent, cases, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

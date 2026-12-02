@@ -142,7 +142,7 @@ count as no call, and a failed response is scored by its calls. A case with
 	if *outputFormat == evaluationFormatText {
 		fmt.Fprintf(a.stdout, "Needle evaluation: %d cases\n", len(cases))
 	}
-	report, err := evaluateCases(ctx, agent, cases, config.System, options.maxTokens,
+	report, err := evaluateCases(ctx, agent, cases, options.maxTokens,
 		func(caseReport evaluationCaseReport, duration time.Duration) {
 			if *outputFormat == evaluationFormatText {
 				writeTextEvaluationCase(a.stdout, caseReport, duration)
@@ -176,7 +176,6 @@ func evaluateCases(
 	ctx context.Context,
 	agent session,
 	cases []evaluationCase,
-	system string,
 	maxTokens int,
 	onCase func(evaluationCaseReport, time.Duration),
 ) (evaluationReport, error) {
