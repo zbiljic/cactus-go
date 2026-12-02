@@ -144,6 +144,26 @@ agent, err := cactus.New(ctx, cactus.Config{
 })
 ```
 
+## Inspecting the prompt
+
+The model reads facts, tools and its own calls as the engine renders them, not
+as they were written. `Render` returns that rendering from the Cactus engine
+without loading weights, with the tools encoded as `New` sends them:
+
+```go
+rendered, err := cactus.Render(ctx, cactus.RenderOptions{
+	System: `{"locale":"en-US","date":"2026-07-21T14:30"}`,
+	Tools:  []cactus.ToolSchema{weather.Schema},
+	Calls:  []cactus.FunctionCall{{Name: "get_weather", Arguments: json.RawMessage(`{"city":"Oslo"}`)}},
+})
+// rendered.System is "date: 2026-07-21 Tue 14:30; locale: en-US", rendered.Tools
+// states constraints such as minimum and maximum as description phrases, and
+// rendered.Valid reports whether the calls fit the tools.
+```
+
+Rendering leaves every agent's conversation as it was. Needle 2 has no
+renderer.
+
 ## Validation
 
 `Run` rejects a turn the engine flags as negated or ungrounded before executing
@@ -365,6 +385,12 @@ go run ./cmd/cactusz eval \
 
 Responses preserve `suppressed_calls` for inspection. `Run` executes only
 `function_calls`; it never executes suppressed calls automatically.
+
+`cactusz render` prints the rendering for a tool file, optional facts and calls:
+
+```sh
+go run ./cmd/cactusz render --tools cmd/cactusz/testdata/environments/smart_home/tools.json --field tools
+```
 
 ## Examples
 
