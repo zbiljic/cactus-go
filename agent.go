@@ -84,33 +84,15 @@ func prepareAgent(config Config) (*Agent, error) {
 	}
 	schemas := make([]ToolSchema, 0, len(config.Tools))
 	handlers := make(map[string]ToolHandler, len(config.Tools))
-	seen := make(map[string]struct{}, len(config.Tools))
 	for _, tool := range config.Tools {
-		if tool.Schema.Name == "" {
-			return nil, errors.New("cactus: tool name is empty")
-		}
-		if _, exists := seen[tool.Schema.Name]; exists {
-			return nil, fmt.Errorf("cactus: duplicate tool %q", tool.Schema.Name)
-		}
-		seen[tool.Schema.Name] = struct{}{}
-		parameters := bytes.Trim(tool.Schema.Parameters, " \t\r\n")
-		switch {
-		case len(parameters) == 0 || bytes.Equal(parameters, []byte("null")):
-			tool.Schema.Parameters = json.RawMessage(`{"type":"object","properties":{}}`)
-		case !json.Valid(parameters):
-			return nil, fmt.Errorf("cactus: tool %q: parameters are not valid JSON", tool.Schema.Name)
-		case parameters[0] != '{':
-			return nil, fmt.Errorf("cactus: tool %q: parameters are not a JSON object", tool.Schema.Name)
-		}
 		schemas = append(schemas, tool.Schema)
 		if tool.Handler != nil {
 			handlers[tool.Schema.Name] = tool.Handler
 		}
 	}
-
-	toolsJSON, err := json.Marshal(schemas)
+	toolsJSON, err := encodeTools(schemas)
 	if err != nil {
-		return nil, fmt.Errorf("cactus: encode tools: %w", err)
+		return nil, err
 	}
 	system, err := cString("system", config.System, false)
 	if err != nil {
@@ -162,6 +144,37 @@ func prepareAgent(config Config) (*Agent, error) {
 		toolIndexPath: toolIndexPath,
 		buffer:        make([]byte, bufferSize),
 	}, nil
+}
+
+// encodeTools validates tool schemas and encodes them as the engine reads
+// them, with empty parameters as an empty object.
+func encodeTools(schemas []ToolSchema) ([]byte, error) {
+	encoded := make([]ToolSchema, 0, len(schemas))
+	seen := make(map[string]struct{}, len(schemas))
+	for _, schema := range schemas {
+		if schema.Name == "" {
+			return nil, errors.New("cactus: tool name is empty")
+		}
+		if _, exists := seen[schema.Name]; exists {
+			return nil, fmt.Errorf("cactus: duplicate tool %q", schema.Name)
+		}
+		seen[schema.Name] = struct{}{}
+		parameters := bytes.Trim(schema.Parameters, " \t\r\n")
+		switch {
+		case len(parameters) == 0 || bytes.Equal(parameters, []byte("null")):
+			schema.Parameters = json.RawMessage(`{"type":"object","properties":{}}`)
+		case !json.Valid(parameters):
+			return nil, fmt.Errorf("cactus: tool %q: parameters are not valid JSON", schema.Name)
+		case parameters[0] != '{':
+			return nil, fmt.Errorf("cactus: tool %q: parameters are not a JSON object", schema.Name)
+		}
+		encoded = append(encoded, schema)
+	}
+	data, err := json.Marshal(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("cactus: encode tools: %w", err)
+	}
+	return data, nil
 }
 
 func resolveLibraryPath(ctx context.Context, config Config) (string, error) {
