@@ -336,6 +336,14 @@ func (a *application) runREPL(ctx context.Context, args []string) error {
 	}
 	scanner := bufio.NewScanner(a.stdin)
 	scanner.Buffer(make([]byte, 64*1024), maxInputSize)
+	// The exit status reports whether the last completion failed.
+	lastFailed := false
+	end := func() error {
+		if lastFailed {
+			return errors.New("last completion failed")
+		}
+		return nil
+	}
 	for {
 		if a.interactive {
 			fmt.Fprint(a.stderr, "cactusz> ")
@@ -349,7 +357,7 @@ func (a *application) runREPL(ctx context.Context, args []string) error {
 		}
 		switch input {
 		case ".quit", ".exit":
-			return nil
+			return end()
 		case ".help":
 			fmt.Fprintln(a.stderr, ".reset  rewind the conversation")
 			fmt.Fprintln(a.stderr, ".quit   exit cactusz")
@@ -370,8 +378,10 @@ func (a *application) runREPL(ctx context.Context, args []string) error {
 				return fmt.Errorf("complete: %w", err)
 			}
 			fmt.Fprintf(a.stderr, "complete: %v\n", err)
+			lastFailed = true
 			continue
 		}
+		lastFailed = false
 		if err := writeJSON(a.stdout, response, *pretty); err != nil {
 			return err
 		}
@@ -379,7 +389,7 @@ func (a *application) runREPL(ctx context.Context, args []string) error {
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read input: %w", err)
 	}
-	return nil
+	return end()
 }
 
 func (a *application) runDoctor(ctx context.Context, args []string) error {

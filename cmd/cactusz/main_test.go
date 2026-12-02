@@ -315,6 +315,42 @@ func TestREPLKeepsSessionAfterCompleteError(t *testing.T) {
 	}
 }
 
+func TestREPLExitStatusFollowsLastCompletion(t *testing.T) {
+	t.Parallel()
+
+	tooSmall := &cactus.NativeError{Operation: "complete", Code: -1, Detail: "output buffer is too small: 252 bytes needed"}
+	tests := []struct {
+		name     string
+		agent    session
+		input    string
+		code     int
+		failures int
+	}{
+		{"every completion fails", &fakeAgent{err: tooSmall}, "first\nsecond\n", 1, 2},
+		{"quit after a failure", &fakeAgent{err: tooSmall}, "first\n.quit\n", 1, 1},
+		{"recovery", &failOnce{fakeAgent: &fakeAgent{}}, "first\nsecond\n.quit\n", 0, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _, stderr := testApplication(tt.input)
+			app.deps.newAgent = func(context.Context, cactus.Config) (session, error) {
+				return tt.agent, nil
+			}
+			if code := app.run(context.Background(), []string{"repl"}); code != tt.code {
+				t.Fatalf("repl exit code = %d, want %d, stderr = %q", code, tt.code, stderr.String())
+			}
+			if got := strings.Count(stderr.String(), "complete: "); got != tt.failures {
+				t.Fatalf("printed failures = %d, want %d, stderr = %q", got, tt.failures, stderr.String())
+			}
+			if got, want := strings.Contains(stderr.String(), "cactusz: last completion failed"), tt.code != 0; got != want {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
+	}
+}
+
 func TestREPLEndsOnOtherCompleteErrors(t *testing.T) {
 	t.Parallel()
 
