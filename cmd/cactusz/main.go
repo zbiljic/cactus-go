@@ -31,6 +31,7 @@ type session interface {
 type dependencies struct {
 	newAgent        func(context.Context, cactus.Config) (session, error)
 	newMirage       func(context.Context, cactus.MirageConfig) (describer, error)
+	render          func(context.Context, cactus.RenderOptions) (cactus.RenderedPrompt, error)
 	fetchEngine     func(context.Context, cactus.FetchOptions) (string, error)
 	cachedEngine    func(cactus.FetchOptions) (string, error)
 	currentPlatform func() (cactus.Platform, error)
@@ -74,6 +75,7 @@ func main() {
 				}
 				return vision, nil
 			},
+			render:          cactus.Render,
 			fetchEngine:     cactus.FetchEngine,
 			cachedEngine:    cactus.CachedEngine,
 			currentPlatform: cactus.CurrentPlatform,
@@ -100,6 +102,8 @@ func (a *application) run(ctx context.Context, args []string) int {
 		err = a.runEval(ctx, args[1:])
 	case "describe":
 		err = a.runDescribe(ctx, args[1:])
+	case "render":
+		err = a.runRender(ctx, args[1:])
 	case "repl":
 		err = a.runREPL(ctx, args[1:])
 	case "test":
@@ -133,6 +137,7 @@ Commands:
   complete    Perform one raw model completion
   eval        Evaluate a tool set against JSONL prompt cases
   describe    Describe an image or fill a form from it with Mirage
+  render      Show how the engine presents facts, tools and calls
   repl        Exercise a persistent model session interactively
   test        Run behavioral conformance checks against the model
   doctor      Diagnose the local engine installation
@@ -235,30 +240,19 @@ func addAgentFlags(flags *flag.FlagSet, options *agentOptions) {
 }
 
 func (a *application) agentConfig(options agentOptions) (cactus.Config, error) {
-	if options.system != "" && options.systemFile != "" {
-		return cactus.Config{}, errors.New("--system and --system-file are mutually exclusive")
-	}
-	system := options.system
-	if options.systemFile != "" {
-		data, err := readFileLimited(options.systemFile, maxInputSize)
-		if err != nil {
-			return cactus.Config{}, fmt.Errorf("read system file: %w", err)
-		}
-		system = strings.TrimRight(string(data), "\r\n")
+	system, err := readSystem(options.system, options.systemFile)
+	if err != nil {
+		return cactus.Config{}, err
 	}
 	if err := cactus.SetThreads(options.threads); err != nil {
 		return cactus.Config{}, usageError{err}
 	}
+	schemas, err := readToolSchemas(options.toolsPath)
+	if err != nil {
+		return cactus.Config{}, err
+	}
 	var tools []cactus.Tool
-	if options.toolsPath != "" {
-		data, err := readFileLimited(options.toolsPath, maxInputSize)
-		if err != nil {
-			return cactus.Config{}, fmt.Errorf("read tools: %w", err)
-		}
-		var schemas []cactus.ToolSchema
-		if err := json.Unmarshal(data, &schemas); err != nil {
-			return cactus.Config{}, fmt.Errorf("decode tools: %w", err)
-		}
+	if schemas != nil {
 		tools = make([]cactus.Tool, 0, len(schemas))
 		for _, schema := range schemas {
 			tools = append(tools, cactus.Tool{Schema: schema})
@@ -543,6 +537,37 @@ func effectiveVersion() string {
 		return info.Main.Version
 	}
 	return version
+}
+
+// readSystem returns the session facts given as text or as a file.
+func readSystem(text, path string) (string, error) {
+	if text != "" && path != "" {
+		return "", usageError{errors.New("--system and --system-file are mutually exclusive")}
+	}
+	if path == "" {
+		return text, nil
+	}
+	data, err := readFileLimited(path, maxInputSize)
+	if err != nil {
+		return "", fmt.Errorf("read system file: %w", err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
+}
+
+// readToolSchemas reads a JSON array of tool schemas; an empty path gives nil.
+func readToolSchemas(path string) ([]cactus.ToolSchema, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := readFileLimited(path, maxInputSize)
+	if err != nil {
+		return nil, fmt.Errorf("read tools: %w", err)
+	}
+	var schemas []cactus.ToolSchema
+	if err := json.Unmarshal(data, &schemas); err != nil {
+		return nil, fmt.Errorf("decode tools: %w", err)
+	}
+	return schemas, nil
 }
 
 func writeJSON(output io.Writer, value any, pretty bool) error {
