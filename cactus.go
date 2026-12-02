@@ -5,6 +5,7 @@ package cactus
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 const (
@@ -116,6 +117,12 @@ type Config struct {
 	// Run preserves context between tool rounds. The default is stateful; use
 	// stateful mode for manual tool loops that continue through Complete.
 	Stateless bool
+	// AutoDate puts the local date fact (see DateFact) in front of System, or
+	// a "date" member first in a JSON object of facts, unless System already
+	// carries a date. The date is taken when the agent is created, at the first
+	// request after creation or Reset, and on every stateless request; it does
+	// not change within a conversation.
+	AutoDate bool
 	// Generation selects 2 or 3. Zero defaults to 3; WeightsPath takes precedence.
 	Generation int
 	// WeightsPath selects custom .cact weights and determines the generation.
@@ -134,6 +141,9 @@ type Config struct {
 	LibraryPath string
 	// CacheDir overrides the engine and base-weight download directory.
 	CacheDir string
+
+	// now replaces time.Now in tests.
+	now func() time.Time
 }
 
 // Agent is a Needle conversation bound to a process-global native runtime.
@@ -149,6 +159,9 @@ type Agent struct {
 	stateless     bool
 	handlers      map[string]ToolHandler
 	system        []byte
+	facts         string
+	autoDate      bool
+	now           func() time.Time
 	tools         []byte
 	weightsPath   string
 	toolIndexPath []byte

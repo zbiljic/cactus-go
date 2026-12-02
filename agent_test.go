@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -1462,4 +1463,135 @@ func TestEmbedRestoresConversation(t *testing.T) {
 	if got, want := fake.inputs, []string{"one", "two", "one", "three"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("inputs = %q, want %q", got, want)
 	}
+}
+
+// autoDateAgents returns agents on one fake runtime whose clock the test moves,
+// starting at 2026-07-21 14:30. The first agent is bound as New binds it. The
+// log lists every init, input and reset in order.
+func autoDateAgents(t *testing.T, configs ...Config) (*processRuntime, []*Agent, *time.Time, *[]string) {
+	t.Helper()
+	clock := time.Date(2026, time.July, 21, 14, 30, 0, 0, time.Local)
+	for i := range configs {
+		configs[i].now = func() time.Time { return clock }
+	}
+	fake := &fakeNative{}
+	runtime, agents, _ := conversationRuntime(t, fake, configs...)
+	var log []string
+	initialize, complete := runtime.api.init, runtime.api.complete
+	runtime.api.init = func(system, tools, index *byte) int32 {
+		log = append(log, "init "+readCString(system))
+		return initialize(system, tools, index)
+	}
+	runtime.api.complete = func(input *byte, tokens int32, output []byte, capacity int32) int32 {
+		log = append(log, readCString(input))
+		return complete(input, tokens, output, capacity)
+	}
+	runtime.api.reset = func() { log = append(log, "reset") }
+	runtime.mu.Lock()
+	err := runtime.bindLocked(agents[0])
+	runtime.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runtime, agents, &clock, &log
+}
+
+func TestAutoDate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const day1, day2 = "init date: 2026-07-21 Tue 14:30; locale: en-US", "init date: 2026-07-22 Wed 14:30; locale: en-US"
+	send := func(t *testing.T, a *Agent, text string) {
+		t.Helper()
+		if _, err := a.Complete(ctx, text, 1); err != nil {
+			t.Fatalf("Complete(%q) error = %v", text, err)
+		}
+	}
+	check := func(t *testing.T, log *[]string, want ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(*log, want) {
+			t.Fatalf("log = %q, want %q", *log, want)
+		}
+	}
+	config := Config{System: "locale: en-US", AutoDate: true}
+
+	t.Run("off sends system as written", func(t *testing.T) {
+		_, agents, clock, log := autoDateAgents(t, Config{System: "locale: en-US"})
+		*clock = clock.AddDate(0, 0, 1)
+		send(t, agents[0], "one")
+		check(t, log, "init locale: en-US", "one")
+	})
+	t.Run("at creation", func(t *testing.T) {
+		_, agents, _, log := autoDateAgents(t, config)
+		send(t, agents[0], "one")
+		check(t, log, day1, "one")
+	})
+	t.Run("first request on later day", func(t *testing.T) {
+		_, agents, clock, log := autoDateAgents(t, config)
+		*clock = clock.AddDate(0, 0, 1)
+		send(t, agents[0], "one")
+		check(t, log, day1, day2, "one")
+	})
+	t.Run("keeps date within conversation", func(t *testing.T) {
+		_, agents, clock, log := autoDateAgents(t, config)
+		send(t, agents[0], "one")
+		*clock = clock.AddDate(0, 0, 1)
+		send(t, agents[0], "two")
+		check(t, log, day1, "one", "two")
+	})
+	t.Run("keeps date when restoring conversation", func(t *testing.T) {
+		_, agents, clock, log := autoDateAgents(t, config, Config{System: "user: b"})
+		send(t, agents[0], "one")
+		send(t, agents[1], "other")
+		*clock = clock.AddDate(0, 0, 1)
+		send(t, agents[0], "two")
+		check(t, log, day1, "one", "init user: b", "other", day1, "one", "two")
+	})
+	t.Run("refreshes on reset", func(t *testing.T) {
+		_, agents, clock, log := autoDateAgents(t, config)
+		send(t, agents[0], "one")
+		*clock = clock.AddDate(0, 0, 1)
+		if err := agents[0].Reset(ctx); err != nil {
+			t.Fatal(err)
+		}
+		send(t, agents[0], "two")
+		check(t, log, day1, "one", day2, "reset", "two")
+	})
+	t.Run("stateless", func(t *testing.T) {
+		stateless := config
+		stateless.Stateless = true
+		_, agents, clock, log := autoDateAgents(t, stateless)
+		send(t, agents[0], "one")
+		*clock = clock.AddDate(0, 0, 1)
+		send(t, agents[0], "two")
+		check(t, log, day1, "reset", "one", day2, "reset", "two")
+	})
+	t.Run("whistle stateless", func(t *testing.T) {
+		stateless := config
+		stateless.Stateless = true
+		runtime, agents, clock, log := autoDateAgents(t, stateless)
+		w := newTestWhistle(t, runtime)
+		for range 2 {
+			if _, err := w.Complete(ctx, agents[0], []float32{0}, AudioOptions{}, 1); err != nil {
+				t.Fatal(err)
+			}
+			*clock = clock.AddDate(0, 0, 1)
+		}
+		check(t, log, day1, "reset", "", day2, "reset", "")
+	})
+	t.Run("whistle keeps date within conversation", func(t *testing.T) {
+		runtime, agents, clock, log := autoDateAgents(t, config)
+		w := newTestWhistle(t, runtime)
+		runtime.api.completeAudio = func(_ *byte, _ *float32, _, _ int32, output []byte, _ int32) int32 {
+			*log = append(*log, "audio")
+			copy(output, `{"type":"respond","audio_text":"hi"}`+"\x00")
+			return 0
+		}
+		for range 2 {
+			if _, err := w.Complete(ctx, agents[0], []float32{0}, AudioOptions{}, 1); err != nil {
+				t.Fatal(err)
+			}
+			*clock = clock.AddDate(0, 0, 1)
+		}
+		check(t, log, day1, "audio", "audio")
+	})
 }

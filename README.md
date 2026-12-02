@@ -111,8 +111,8 @@ queries.
 `Config.System` carries environment state as facts, not instructions, such as
 `date`, `locale`, `device`, `battery`, `network`, `location`, `user` and
 `assistant`. The engine resolves relative dates such as "tomorrow" or
-"March 4th" only against a `date:` fact; without one, such requests return no
-call. `DateFact` writes it in the expected form:
+"March 4th" only against a `date:` fact; without one, they stay as written,
+such as `"date":"tomorrow"`. `DateFact` writes it in the expected form:
 
 ```go
 agent, err := cactus.New(ctx, cactus.Config{
@@ -121,7 +121,28 @@ agent, err := cactus.New(ctx, cactus.Config{
 })
 ```
 
-Facts are fixed when the agent is created.
+By default the agent sends `System` as written for its whole life. Set
+`Config.AutoDate` to take the local date when each conversation starts: the
+agent puts the date fact in front of `System` when the agent is created, at the
+first request after creation or `Reset`, and on every stateless request. A
+conversation keeps the date it started with. When `System` already carries a
+date, a `date:` key or a date such as `2030-01-01`, it is sent as written. The
+fact is stamped to the minute, and a new stamp initializes the engine again, so
+a stateless agent does that on its first request in each new minute.
+Upstream Cactus turns this on by default; here it is opt-in.
+
+`System` may also be a JSON object. The engine reads its members as the same
+facts, `date`, `locale` and the other known keys first and the rest after
+them, and an ISO timestamp under `date` becomes the `date:` fact. `AutoDate`
+adds a `"date"` member first and keeps the other members as written:
+
+```go
+agent, err := cactus.New(ctx, cactus.Config{
+	Tools:    tools,
+	System:   `{"locale":"en-US","device":"phone"}`,
+	AutoDate: true,
+})
+```
 
 ## Validation
 

@@ -303,6 +303,9 @@ func (w *Whistle) Complete(ctx context.Context, textAgent *Agent, pcm []float32,
 	if a.stateless {
 		a.history = nil
 	}
+	if len(a.history) == 0 {
+		a.startLocked()
+	}
 	if err := w.runtime.bindLocked(a); err != nil {
 		return Response{}, err
 	}

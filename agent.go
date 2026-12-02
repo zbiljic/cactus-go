@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type agent struct {
@@ -115,6 +116,13 @@ func prepareAgent(config Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := config.now
+	if now == nil {
+		now = time.Now
+	}
+	if config.AutoDate {
+		system = append([]byte(withDateFact(config.System, now())), 0)
+	}
 	tools, err := cString("tools", string(toolsJSON), false)
 	if err != nil {
 		return nil, err
@@ -146,6 +154,9 @@ func prepareAgent(config Config) (*Agent, error) {
 		stateless:     config.Stateless,
 		handlers:      handlers,
 		system:        system,
+		facts:         config.System,
+		autoDate:      config.AutoDate,
+		now:           now,
 		tools:         tools,
 		weightsPath:   weightsPath,
 		toolIndexPath: toolIndexPath,
@@ -208,6 +219,9 @@ func (a *Agent) complete(ctx context.Context, text string, maxNewTokens int, res
 	if reset {
 		// Clear first, so the bind does not replay turns about to be discarded.
 		a.history = nil
+	}
+	if len(a.history) == 0 {
+		a.startLocked()
 	}
 	if err := a.runtime.bindLocked(a); err != nil {
 		return Response{}, err
@@ -401,11 +415,29 @@ func (a *Agent) Reset(ctx context.Context) error {
 		return err
 	}
 	a.history = nil
+	a.startLocked()
 	if err := a.runtime.bindLocked(a); err != nil {
 		return err
 	}
 	a.runtime.api.reset()
 	return nil
+}
+
+// startLocked takes the automatic date fact again when a conversation starts.
+// A changed fact unbinds the agent, so the next bind initializes the engine
+// with it. The caller must hold the runtime mutex.
+func (a *Agent) startLocked() {
+	if !a.autoDate {
+		return
+	}
+	system := append([]byte(withDateFact(a.facts, a.now())), 0)
+	if bytes.Equal(system, a.system) {
+		return
+	}
+	a.system = system
+	if a.runtime.active == a {
+		a.runtime.active = nil
+	}
 }
 
 func (a *Agent) execute(ctx context.Context, call FunctionCall) any {
